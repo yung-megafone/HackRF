@@ -1,0 +1,11 @@
+/build*/
+/out*/
+/toolchain/
+/host-ui/build/
+__pycache__/
+.pytest_cache/
+*.[cC]16
+*.[cC]8
+*.cf32
+*.cfile
+*.wav
