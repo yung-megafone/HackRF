@@ -14,7 +14,7 @@ jobs:
     name: GUI and signal tests (no device)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: {submodules: recursive}
       - run: |
           sudo apt-get update
@@ -28,12 +28,12 @@ jobs:
     name: Firmware and SD apps
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: {submodules: recursive}
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake ninja-build dfu-util lz4 python3-yaml
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: toolchain
           key: arm-gcc-9-2019q4-${{ hashFiles('tools/get_toolchain.sh') }}
@@ -43,7 +43,7 @@ jobs:
       - name: Will this need a reflash?
         if: hashFiles('flashed.sha256') != ''
         run: tools/reflash_check.py check || echo "::notice::Firmware image changed, flash it before using these apps"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: firmware-and-apps
           path: out/

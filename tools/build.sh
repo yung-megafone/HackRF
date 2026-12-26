@@ -9,7 +9,7 @@ fw=${FW_DIR:-$root/mayhem-firmware}
 [ -d "$root/toolchain/bin" ] && export PATH="$root/toolchain/bin:$PATH"
 
 for t in arm-none-eabi-gcc cmake ninja python3 lz4 dfu-suffix; do
-    command -v "$t" >/dev/null || { echo "missing: $t (see README, Build)"; exit 1; }
+    command -v "$t" >/dev/null || { echo "missing: $t (see README, Setup)"; exit 1; }
 done
 
 if [ "${1:-}" = --baseline ]; then
@@ -23,9 +23,23 @@ fi
 # The firmware refuses .ppma files whose version hash differs from its own.
 # Pinning the version to the upstream commit keeps rebuilt apps loadable.
 export VERSION_STRING="lab-$(git -C "$fw" rev-parse --short=8 HEAD)"
+# Upstream embeds __TIME__; GCC takes it from here, so CI and local images match.
+export SOURCE_DATE_EPOCH=$(git -C "$fw" log -1 --format=%ct)
 
 cmake -G Ninja -S "$fw" -B "$build"
 ninja -C "$build" ${JOBS:+-j$JOBS} firmware firmware/portapack-mayhem_OCI.ppfw.tar
+
+# A function linked into another app's region compiles fine and crashes on the device.
+ARM_TOOLCHAIN="$(command -v arm-none-eabi-gcc | sed 's/gcc$//')" python3 - "$fw" "$build" <<'PY'
+import sys
+fw, build = sys.argv[1:]
+sys.dont_write_bytecode = True
+sys.path.insert(0, f"{fw}/firmware/tools")
+import check_external_symbol_placement as check
+check.DEFAULT_LD = f"{build}/firmware/application/external/external.ld"
+sys.argv = ["check", f"{build}/firmware/application/application.elf"]
+sys.exit(check.main())
+PY
 
 rm -rf "$out"; mkdir -p "$out/APPS"
 cp "$build/firmware/portapack-mayhem-firmware.bin" "$out/"

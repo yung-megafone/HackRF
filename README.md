@@ -33,6 +33,8 @@ tools/build.sh --baseline     # upstream only, in out-baseline/
 
 The image is `out/portapack-mayhem-firmware.bin`. Older guides call it `portapack-h1_h2-mayhem.bin`; upstream renamed it.
 
+CI builds the same thing on every push. The firmware image and apps are byte-identical to a local build of the same commit, so its `firmware-and-apps` artifact can be mixed with yours.
+
 ## Work on an app without the device
 
 ```sh
