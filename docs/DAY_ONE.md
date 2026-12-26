@@ -22,7 +22,7 @@ FAT32 also limits one file to 4 GB. That is the practical reason to move to exFA
 ## 1. Look before you power it
 
 - [ ] Attach the antenna or dummy load before power, and never transmit with the port open
-- [ ] Never feed it more than **-5 dBm**. Keep handhelds and the CB off, or well away, while its antenna is connected
+- [ ] Never feed it more than **-5 dBm**. See [Handhelds near the HackRF](#handhelds-near-the-hackrf) before keying one up
 - [ ] Note the seller, board markings and any existing version. H2 units are clones with different screens, CPLDs and audio chips
 - [ ] Battery models: charge first
 
@@ -87,3 +87,23 @@ hackrf_transfer -t dmr.c8 -f 440500000 -s 2000000 -b 1750000 -a 0 -x 0
 - [ ] To see level against gain: HackRF > 30 dB attenuator > second receiver, starting at gain 0
 
 A dummy load still leaks. If the scanner hears it across the room, lower the gain. Do not move to an antenna until you have checked harmonics: HackRF has no output filtering for them.
+
+## Handhelds near the HackRF
+
+The dummy load goes on whichever radio is **transmitting**. For receive tests that is the handheld.
+
+HackRF One's rated maximum input is -5 dBm (0.3 mW). A 5 W handheld is +37 dBm. Worst case, both on tuned antennas in free space:
+
+| Handheld | At the HackRF, 1 m away | Distance to reach -5 dBm |
+|---|---|---|
+| 5 W, 440 MHz | about +16 dBm | about 11 m |
+| 1 W, 440 MHz | about +9 dBm | about 5 m |
+| 5 W, 146 MHz | about +26 dBm | about 34 m |
+| 1 W, 146 MHz | about +19 dBm | about 15 m |
+
+So for tests in one room:
+
+- [ ] Handheld on low power, into a dummy load rated for at least its full power (small SMA loads are often only 1 to 2 W)
+- [ ] HackRF with a dummy load or nothing on its antenna port. Leakage is plenty of signal
+- [ ] AMP off, LNA and VGA low, then raise the gain until the signal is clear. Low gain helps against overload; do not count on it against damage
+- [ ] Never cable a handheld to the HackRF without enough attenuation, rated for the power: 5 W needs about 70 dB to be comfortable
