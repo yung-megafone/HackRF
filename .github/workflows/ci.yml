@@ -1,0 +1,50 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    name: GUI and signal tests (no device)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: {submodules: recursive}
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++-multilib gnuradio python3-numpy python3-scipy python3-pytest
+      - run: make -C host-ui -j"$(nproc)" test
+      - run: /usr/bin/python3 -m pytest -q
+        working-directory: iq
+
+  firmware:
+    name: Firmware and SD apps
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: {submodules: recursive}
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build dfu-util lz4 python3-yaml
+      - uses: actions/cache@v4
+        with:
+          path: toolchain
+          key: arm-gcc-9-2019q4-${{ hashFiles('tools/get_toolchain.sh') }}
+      - run: tools/get_toolchain.sh
+      - run: tools/build.sh
+      - run: cat out/SHA256SUMS
+      - name: Will this need a reflash?
+        if: hashFiles('flashed.sha256') != ''
+        run: tools/reflash_check.py check || echo "::notice::Firmware image changed, flash it before using these apps"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-and-apps
+          path: out/
+          if-no-files-found: error
