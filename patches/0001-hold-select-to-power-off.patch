@@ -1,0 +1,246 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: yung-megafone <104199664+yung-megafone@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:09:12 -0600
+Subject: [PATCH] Hold Select for 5 s to power off, stop Select auto-repeat
+
+Holding the dial for 5 s closes the running app and enters the existing
+deep sleep. Mic TX, the Morse apps and standalone apps opt out, because a
+held Select is push-to-talk or a Morse key there.
+---
+ firmware/application/apps/ui_mictx.cpp        |  4 +++
+ .../application/apps/ui_standalone_view.cpp   |  3 +++
+ .../application/apps/ui_standalone_view.hpp   |  2 ++
+ firmware/application/event_m0.cpp             | 11 ++++++++
+ .../morse_practice/ui_morse_practice.cpp      |  2 ++
+ .../morseradiotx/ui_morse_radiotx.cpp         |  2 ++
+ firmware/application/hw/debounce.hpp          | 21 +++++++++++++++
+ firmware/application/irq_controls.cpp         | 26 ++++++++++++++-----
+ firmware/application/irq_controls.hpp         |  6 +++++
+ 9 files changed, 71 insertions(+), 6 deletions(-)
+
+diff --git a/firmware/application/apps/ui_mictx.cpp b/firmware/application/apps/ui_mictx.cpp
+index fd72c288..e92512b0 100644
+--- a/firmware/application/apps/ui_mictx.cpp
++++ b/firmware/application/apps/ui_mictx.cpp
+@@ -361,6 +361,8 @@ MicTXView::MicTXView(
+                   &tx_button,
+                   &tx_icon});
+ 
++    set_power_off_hold_suppressed(true);  // Select is push-to-talk here
++
+     // disable key repeat on select
+     initial_switch_config_ = get_switches_repeat_config();
+     SwitchesState config = initial_switch_config_;
+@@ -657,6 +659,8 @@ MicTXView::MicTXView(
+ }
+ 
+ MicTXView::~MicTXView() {
++    set_power_off_hold_suppressed(false);
++
+     // restore select key repeat mode
+     set_switches_repeat_config(initial_switch_config_);
+ 
+diff --git a/firmware/application/apps/ui_standalone_view.cpp b/firmware/application/apps/ui_standalone_view.cpp
+index 0e711fbe..b2dc603e 100644
+--- a/firmware/application/apps/ui_standalone_view.cpp
++++ b/firmware/application/apps/ui_standalone_view.cpp
+@@ -250,6 +250,9 @@ StandaloneView::StandaloneView(NavigationView& nav, uint8_t* app_image)
+     if (get_application_information()->menu_location == app_location_t::GAMES)
+         EventDispatcher::set_chords_suppressed(true);
+ 
++    // Nor can it say that a held Select is part of its controls (CW Studio's key is).
++    set_power_off_hold_suppressed(true);
++
+     set_focusable(true);
+ 
+     standaloneView = this;
+diff --git a/firmware/application/apps/ui_standalone_view.hpp b/firmware/application/apps/ui_standalone_view.hpp
+index c73bbdb5..c10ce157 100644
+--- a/firmware/application/apps/ui_standalone_view.hpp
++++ b/firmware/application/apps/ui_standalone_view.hpp
+@@ -24,6 +24,7 @@
+ 
+ #include "ui_navigation.hpp"
+ #include "event_m0.hpp"
++#include "irq_controls.hpp"
+ #include "message.hpp"
+ #include "standalone_app.hpp"
+ 
+@@ -33,6 +34,7 @@ class StandaloneView : public View {
+    public:
+     StandaloneView(NavigationView& nav, uint8_t* app_image);
+     virtual ~StandaloneView() override {
++        set_power_off_hold_suppressed(false);
+         if (get_application_information()->menu_location == app_location_t::GAMES)
+             EventDispatcher::set_chords_suppressed(false);
+     }
+diff --git a/firmware/application/event_m0.cpp b/firmware/application/event_m0.cpp
+index d9c60676..51a3bd45 100644
+--- a/firmware/application/event_m0.cpp
++++ b/firmware/application/event_m0.cpp
+@@ -578,6 +578,17 @@ void EventDispatcher::exit_shell_working_mode() {
+ }
+ 
+ void EventDispatcher::handle_switches() {
++    if (power_off_hold_reached()) {
++        // Close the running app first, as the Home gesture does, so that it stops the
++        // radio, closes its files and saves its settings.
++        if (portapack::persistent_memory::should_use_sdcard_for_pmem())
++            portapack::persistent_memory::save_persistent_settings_to_file();
++        auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
++        if (nav) nav->home(true);
++        portapack::persistent_memory::cache::persist();
++        charge_deep_sleep(true);  // does not return
++    }
++
+     // Without the chord gestures (off by default, and while a game or the keyboard is
+     // open) the keys are handled as they always were, and nothing more is done.
+     if (chords_suppressed || !portapack::persistent_memory::chord_gestures()) {
+diff --git a/firmware/application/external/morse_practice/ui_morse_practice.cpp b/firmware/application/external/morse_practice/ui_morse_practice.cpp
+index 9d576db5..e86cfd45 100644
+--- a/firmware/application/external/morse_practice/ui_morse_practice.cpp
++++ b/firmware/application/external/morse_practice/ui_morse_practice.cpp
+@@ -15,6 +15,7 @@ MorsePracticeView::MorsePracticeView(ui::NavigationView& nav)
+                   &console_text,
+                   &field_volume});
+ 
++    set_power_off_hold_suppressed(true);  // Select is the Morse key here
+     initial_switch_config_ = get_switches_repeat_config();
+ 
+     SwitchesState config = initial_switch_config_;
+@@ -52,6 +53,7 @@ MorsePracticeView::MorsePracticeView(ui::NavigationView& nav)
+ }
+ 
+ MorsePracticeView::~MorsePracticeView() {
++    set_power_off_hold_suppressed(false);
+     EventDispatcher::set_chords_suppressed(false);
+     set_switches_repeat_config(initial_switch_config_);
+     receiver_model.disable();
+diff --git a/firmware/application/external/morseradiotx/ui_morse_radiotx.cpp b/firmware/application/external/morseradiotx/ui_morse_radiotx.cpp
+index 968a8684..588b6704 100644
+--- a/firmware/application/external/morseradiotx/ui_morse_radiotx.cpp
++++ b/firmware/application/external/morseradiotx/ui_morse_radiotx.cpp
+@@ -35,6 +35,7 @@ MorseRadiotxView::MorseRadiotxView(ui::NavigationView& nav)
+                   &btn_clear,
+                   &btn_ptt});
+ 
++    set_power_off_hold_suppressed(true);  // Select is the Morse key here
+     initial_switch_config_ = get_switches_repeat_config();
+ 
+     SwitchesState config = initial_switch_config_;
+@@ -171,6 +172,7 @@ MorseRadiotxView::MorseRadiotxView(ui::NavigationView& nav)
+ }
+ 
+ MorseRadiotxView::~MorseRadiotxView() {
++    set_power_off_hold_suppressed(false);
+     set_switches_repeat_config(initial_switch_config_);
+     if (tx_thread) {
+         chThdTerminate(tx_thread);
+diff --git a/firmware/application/hw/debounce.hpp b/firmware/application/hw/debounce.hpp
+index b8545d1f..ea36d27a 100644
+--- a/firmware/application/hw/debounce.hpp
++++ b/firmware/application/hw/debounce.hpp
+@@ -74,6 +74,27 @@ class Debounce {
+     bool long_press_occurred_{false};  // TRUE when button is being held down and LONG_PRESS_DELAY has been reached (only when long_press_enabled)
+ };
+ 
++// Tells when a button has been held without a break for DELAY ticks.
++// Independent of the long-press mode above, which apps switch on and off per view,
++// and whose delay is far shorter.
++template <uint16_t DELAY>
++class HoldTimer {
++   public:
++    // Call once per tick. Returns TRUE on the tick that reaches DELAY.
++    bool feed(const bool pressed) {
++        if (!pressed) {
++            ticks_ = 0;
++            return false;
++        }
++        return ticks_ < DELAY && ++ticks_ == DELAY;
++    }
++    // TRUE from that tick until the button is released.
++    bool reached() const { return ticks_ >= DELAY; }
++
++   private:
++    uint16_t ticks_{0};
++};
++
+ class EncoderDebounce {
+    public:
+     bool feed(const uint8_t phase_bits);  // returns TRUE if state changed after debouncing
+diff --git a/firmware/application/irq_controls.cpp b/firmware/application/irq_controls.cpp
+index 92be5e34..2694c0b2 100644
+--- a/firmware/application/irq_controls.cpp
++++ b/firmware/application/irq_controls.cpp
+@@ -46,6 +46,10 @@ static Thread* thread_controls_event = NULL;
+ static std::array<Debounce, 6> switch_debounce;
+ static EncoderDebounce encoder_debounce;
+ 
++// Holding Select (the dial push on the H2) this long powers off. Timer ticks, 1 ms each.
++static HoldTimer<5000> power_off_hold;
++static volatile uint8_t power_off_hold_suppressed{0};
++
+ static_assert(std::size(switch_debounce) == toUType(Switch::Dfu) + 1);
+ 
+ static Encoder encoder;
+@@ -191,6 +195,9 @@ void timer0_callback(GPTDriver* const) {
+     if (switches_update(switches_raw) || (injected_switch > 0))
+         event_mask |= EVT_MASK_SWITCHES;
+ 
++    if (power_off_hold.feed(switch_debounce[toUType(Switch::Sel)].pressed() && !power_off_hold_suppressed))
++        event_mask |= EVT_MASK_SWITCHES;
++
+     if (encoder_update(switches_raw) || encoder_read())
+         event_mask |= EVT_MASK_ENCODER;
+ 
+@@ -231,13 +238,9 @@ void controls_init() {
+     gptStart(&GPTD1, &timer0_config);
+     gptStartContinuous(&GPTD1, timer0_match_count);
+ 
+-#ifdef PRALINE
+-    // Enable repeat for directional switches only
++    // Enable repeat for directional switches only. Select must not repeat: holding it
++    // powers off, and would press the focused widget over and over on the way there.
+     for (auto i = Switch::Right; i <= Switch::Up; incr(i))
+-#else
+-    // Enable repeat for directional and Select switches only
+-    for (auto i = Switch::Right; i <= Switch::Sel; incr(i))
+-#endif
+         switch_debounce[toUType(i)].enable_repeat();
+ }
+ 
+@@ -303,6 +306,17 @@ void set_switches_long_press_config(SwitchesState switch_config) {
+         switch_debounce[i].set_long_press_enabled(switch_config[i]);
+ }
+ 
++bool power_off_hold_reached() {
++    return power_off_hold.reached();
++}
++
++void set_power_off_hold_suppressed(const bool suppressed) {
++    if (suppressed)
++        power_off_hold_suppressed++;
++    else if (power_off_hold_suppressed > 0)
++        power_off_hold_suppressed--;
++}
++
+ bool switch_is_long_pressed(Switch s) {
+     return switch_debounce[toUType(s)].long_press_occurred();
+ }
+diff --git a/firmware/application/irq_controls.hpp b/firmware/application/irq_controls.hpp
+index 16c24bb0..791954ae 100644
+--- a/firmware/application/irq_controls.hpp
++++ b/firmware/application/irq_controls.hpp
+@@ -59,6 +59,12 @@ SwitchesState get_switches_long_press_config();
+ void set_switches_long_press_config(SwitchesState switch_config);
+ bool switch_is_long_pressed(Switch s);
+ 
++// True once Select has been held for 5 s, until it is released.
++bool power_off_hold_reached();
++// For views where a held Select means something else (push-to-talk, Morse key): true
++// from their constructor, false from their destructor. Counted, so views can nest.
++void set_power_off_hold_suppressed(const bool suppressed);
++
+ namespace control {
+ namespace debug {
+ 

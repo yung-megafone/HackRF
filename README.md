@@ -9,9 +9,11 @@ Custom [Mayhem](https://github.com/portapack-mayhem/mayhem-firmware) apps and of
 | `apps/bench_meter/` | Bench Meter: receive-only channel power meter with CSV logging, an SD-card app |
 | `host-ui/` | Runs an app's real GUI natively on Linux, interactively or from a script |
 | `iq/` | Generates, converts and checks I/Q files; GNU Radio receiver |
-| `mayhem-firmware/` | Upstream, pinned as a submodule and never edited by hand |
+| `patches/` | Our changes to the firmware itself, applied to the submodule by the build |
+| `mayhem-firmware/` | Upstream, pinned as a submodule |
 | `tools/` | Toolchain, firmware build, SD card, reflash check |
 | [`docs/DAY_ONE.md`](docs/DAY_ONE.md) | What to do when the hardware arrives |
+| [`docs/DIAL.md`](docs/DIAL.md) | What the dial does, and how to check it on the device |
 | [`docs/APPS.md`](docs/APPS.md) | How a Mayhem app works, using Bench Meter as the example |
 
 ## Setup (Ubuntu 24.04 or Debian)
@@ -62,6 +64,18 @@ git -C mayhem-firmware submodule update --init --recursive
 tools/build.sh && git add mayhem-firmware
 ```
 
-`tools/overlay.py` copies `apps/*` into the submodule while building. `.gitmodules` hides that from `git status`. Run `tools/overlay.py remove` before changing the submodule commit.
+`tools/overlay.py` copies `apps/*` into the submodule and applies `patches/*.patch` while building. `.gitmodules` hides that from `git status`. Run `tools/overlay.py remove` before changing the submodule commit.
+
+## Changing the firmware itself
+
+Commit on a branch of the submodule in its own worktree, then export the commit as a patch:
+
+```sh
+git -C mayhem-firmware worktree add ../../mayhem-dial -b dial-remap d2be3bcf
+git -C ../mayhem-dial am "$PWD"/patches/*.patch     # then edit and commit --amend
+git -C ../mayhem-dial format-patch -1 --stdout --no-signature --zero-commit > patches/0001-hold-select-to-power-off.patch
+```
+
+Run `tools/overlay.py remove` before replacing a patch, so that the old version is taken out first.
 
 GPL-2.0-or-later, like the firmware it links with.

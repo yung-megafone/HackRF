@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Copy apps/* into a Mayhem checkout as external apps, or remove them again.
+"""Add apps/* and patches/* to a Mayhem checkout, or remove them again.
 
-The upstream tree stays a pristine submodule. This script does the two things
-Mayhem needs for an external app: put the folder in
+The upstream tree stays a pristine submodule. For an external app this script
+does the two things Mayhem needs: put the folder in
 firmware/application/external/, and register it in external.cmake.
+Changes to the firmware itself are git patches in patches/, applied in name order.
 
   tools/overlay.py apply  [--fw mayhem-firmware]
   tools/overlay.py remove [--fw mayhem-firmware]
@@ -11,6 +12,7 @@ firmware/application/external/, and register it in external.cmake.
 import argparse
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -32,6 +34,22 @@ def insert_into(text, var, lines):
     return text[:at] + BEGIN + "".join(f"\t{x}\n" for x in lines) + END + text[at:]
 
 
+def patch(fw, action):
+    """Apply or revert patches/*.patch, skipping those already in the wanted state."""
+    def git_apply(file, *flags):
+        return subprocess.run(["git", "-C", str(fw), "apply", *flags, str(file)], capture_output=True, text=True)
+
+    undo = action == "remove"
+    forward, backward = (["-R"], []) if undo else ([], ["-R"])
+    for file in sorted((ROOT / "patches").glob("*.patch"), reverse=undo):
+        if git_apply(file, "--check", *backward).returncode == 0:
+            continue
+        done = git_apply(file, *forward)
+        if done.returncode:
+            sys.exit(f"cannot {action} {file.name}; the submodule has other changes or moved:\n{done.stderr}")
+        print(f"{action}: {file.name}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("action", choices=("apply", "remove"))
@@ -43,6 +61,7 @@ def main():
     if not cmake.exists():
         sys.exit(f"{cmake} not found. Run: git submodule update --init --recursive")
 
+    patch(args.fw, args.action)
     original = cmake.read_text()
     text = strip(original)
     sources, names = [], []

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Build Mayhem with the apps in apps/ added.
-#   tools/build.sh             firmware + every app, output in out/
-#   tools/build.sh --baseline  upstream only, no lab apps, output in out-baseline/
+# Build Mayhem with the apps in apps/ and the changes in patches/ added.
+#   tools/build.sh             patched firmware + every app, output in out/
+#   tools/build.sh --baseline  upstream only, no apps or patches, output in out-baseline/
 #   JOBS=4 limits parallel compiles (each C++ job can need ~500 MB of RAM)
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -21,8 +21,12 @@ else
 fi
 
 # The firmware refuses .ppma files whose version hash differs from its own.
-# Pinning the version to the upstream commit keeps rebuilt apps loadable.
+# Pinning the version to the upstream commit and the patches keeps rebuilt apps
+# loadable, and refuses apps from a build with other patches.
 export VERSION_STRING="lab-$(git -C "$fw" rev-parse --short=8 HEAD)"
+if [ "${1:-}" != --baseline ] && compgen -G "$root/patches/*.patch" >/dev/null; then
+    VERSION_STRING+="-$(cat "$root"/patches/*.patch | sha256sum | head -c 6)"
+fi
 # Upstream embeds __TIME__; GCC takes it from here, so CI and local images match.
 export SOURCE_DATE_EPOCH=$(git -C "$fw" log -1 --format=%ct)
 

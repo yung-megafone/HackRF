@@ -59,6 +59,9 @@ run: $(OUT)/$(APP)
 test: $(OUT)/bench_meter
 	$(CXX) -std=c++17 -Wall -Wextra -Werror -I.. test_meter_stats.cpp -o $(OUT)/test_meter_stats
 	$(OUT)/test_meter_stats
+	python3 ../tools/overlay.py apply --fw $(FW)/..
+	$(CXX) -std=c++17 -Wall -Wextra -Werror -I$(FW)/application test_hold_timer.cpp -o $(OUT)/test_hold_timer
+	$(OUT)/test_hold_timer
 	python3 test_gui.py $(OUT)/bench_meter
 clean:
 	rm -rf $(OUT)
