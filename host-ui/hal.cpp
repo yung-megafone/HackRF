@@ -22,6 +22,7 @@
 #include "ff.h"
 #include "irq_controls.hpp"
 #include "portapack.hpp"
+#include "portapack_shared_memory.hpp"
 #include "rtc_time.hpp"
 
 /* ---- LCD ------------------------------------------------------------- */
@@ -114,6 +115,10 @@ void run_image(const portapack::spi_flash::image_tag_t, bool) {}
 void set_pitch_rssi(int32_t, bool) {}
 void shutdown() {}
 }  // namespace baseband
+
+// Somewhere for apps to leave data for the M4. Never constructed: its queues need ChibiOS.
+alignas(SharedMemory) static uint8_t shared_memory_storage[sizeof(SharedMemory)];
+SharedMemory& shared_memory = reinterpret_cast<SharedMemory&>(shared_memory_storage);
 
 namespace audio {  // silent
 void set_rate(const Rate) {}
