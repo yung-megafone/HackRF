@@ -104,12 +104,14 @@ bool ReceiverModel::rf_amp() const { return settings_.rf_amp; }
 void ReceiverModel::set_rf_amp(bool v) { settings_.rf_amp = v; }
 void ReceiverModel::set_modulation(Mode v) { settings_.mode = v; }
 void ReceiverModel::set_nbfm_configuration(uint8_t v) { settings_.nbfm_config_index = v; }
+void ReceiverModel::set_squelch_level(uint8_t v) { settings_.squelch_level = v; }
 void ReceiverModel::enable() {}
 void ReceiverModel::disable() {}
 void ReceiverModel::initialize() { settings_ = settings_t{}; }
 
 namespace baseband {
 void run_image(const portapack::spi_flash::image_tag_t, bool) {}
+void set_pitch_rssi(int32_t, bool) {}
 void shutdown() {}
 }  // namespace baseband
 

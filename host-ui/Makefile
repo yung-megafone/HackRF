@@ -2,8 +2,10 @@
 #   make            build/bench_meter
 #   make run        interactive window (needs python3-tk)
 #   make test       unit tests and scripted GUI tests
+#   make LAB_EXTRA=<dir> APP=<name>   an app kept in <dir>/apps
 # Needs g++-multilib: the firmware assumes 32-bit pointers, so this is -m32.
 APP ?= bench_meter
+APPS := $(if $(LAB_EXTRA),$(LAB_EXTRA),..)/apps
 FW  ?= ../mayhem-firmware/firmware
 OUT := build
 CXX := g++
@@ -12,7 +14,7 @@ CH  := $(FW)/chibios
 CHP := $(FW)/chibios-portapack
 HRF := $(FW)/../hackrf/firmware
 
-INCLUDES := $(addprefix -I,. $(FW)/common $(addprefix $(FW)/application,/. /ui /hw /apps /bmps /protocols /external) \
+INCLUDES := $(addprefix -I,. $(wildcard $(APPS)/../common) $(FW)/common $(addprefix $(FW)/application,/. /ui /hw /apps /bmps /protocols /external) \
 	$(CHP)/boards/PORTAPACK_APPLICATION $(CHP)/ext/fatfs/src $(CHP)/os/hal/platforms/LPC43xx \
 	$(CHP)/os/hal/platforms/LPC43xx_M0 $(CHP)/os/ports/GCC/ARMCMx/LPC43xx_M0 \
 	$(CH)/os/hal/include $(CH)/os/kernel/include $(CH)/os/ports/GCC/ARMCMx $(CH)/os/ports/common/ARMCMx \
@@ -29,9 +31,10 @@ FLAGS := -m32 -std=c++20 -O1 -g -fpermissive -w -ffunction-sections -fdata-secti
 FW_SRC := $(addprefix $(FW)/,common/ui.cpp common/ui_focus.cpp common/ui_painter.cpp common/ui_text.cpp \
 	common/ui_widget.cpp common/utility.cpp application/theme.cpp application/string_format.cpp \
 	application/file.cpp application/file_path.cpp application/log_file.cpp application/ui/ui_receiver.cpp \
+	application/ui/ui_rssi.cpp application/ui/ui_channel.cpp \
 	application/ui/ui_font_fixed_5x8.cpp application/ui/ui_font_fixed_8x16.cpp)
-APP_SRC := $(wildcard ../apps/$(APP)/*.cpp)
-OBJ := $(patsubst $(FW)/%.cpp,$(OUT)/fw/%.o,$(FW_SRC)) $(patsubst ../apps/%.cpp,$(OUT)/apps/%.o,$(APP_SRC)) \
+APP_SRC := $(wildcard $(APPS)/$(APP)/*.cpp)
+OBJ := $(patsubst $(FW)/%.cpp,$(OUT)/fw/%.o,$(FW_SRC)) $(patsubst $(APPS)/%.cpp,$(OUT)/apps/%.o,$(APP_SRC)) \
 	$(OUT)/hal.o $(OUT)/main-$(APP).o
 
 # Load/Save on the frequency keypad would pull in the whole file manager
@@ -43,7 +46,7 @@ $(OUT)/$(APP): $(OBJ)
 $(OUT)/fw/%.o: $(FW)/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(FLAGS) -c $< -o $@
-$(OUT)/apps/%.o: ../apps/%.cpp
+$(OUT)/apps/%.o: $(APPS)/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(FLAGS) -c $< -o $@
 $(OUT)/hal.o: hal.cpp

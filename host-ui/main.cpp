@@ -5,6 +5,7 @@
  *   enc N                                  turn the encoder N clicks
  *   touch X Y                              tap the screen
  *   power DB                               one ChannelStatistics report from "the M4"
+ *   msg ID HEX                             any other message: its ID and the bytes after it
  *   tick                                   one second passes
  *   shot FILE.ppm                          save the screen ("-" writes to stdout)
  *
@@ -181,6 +182,16 @@ int main(int argc, char** argv) {
             ok = bool(in >> db);
             ChannelStatisticsMessage m{ChannelStatistics{db, 1}};
             if (ok) host::send(m);
+        } else if (cmd == "msg") {
+            uint32_t id = 0;
+            ok = bool(in >> id >> arg) && arg.size() % 2 == 0 && arg.size() / 2 <= Message::MAX_SIZE - sizeof(Message);
+            if (ok) {
+                alignas(Message) uint8_t raw[Message::MAX_SIZE]{};
+                auto* m = new (raw) Message{static_cast<Message::ID>(id)};
+                for (size_t i = 0; i < arg.size() / 2; i++)
+                    raw[sizeof(Message) + i] = std::stoi(arg.substr(2 * i, 2), nullptr, 16);
+                host::send(*m);
+            }
         } else if (cmd == "tick") {
             rtc_time::signal_tick_second.emit();
         } else if (cmd == "shot") {
