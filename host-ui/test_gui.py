@@ -6,7 +6,12 @@ import tempfile
 from pathlib import Path
 
 PROGRAM = str(Path(sys.argv[1]).resolve())
-GREEN, RED = (0, 255, 0), (255, 0, 0)
+
+
+def hue(rgb):
+    """"green", "red" or None, whatever shade the theme uses."""
+    r, g, b = rgb
+    return "green" if g > max(r, b) + 60 else "red" if r > max(g, b) + 60 else None
 
 
 def run(*commands):
@@ -32,13 +37,13 @@ BAR_Y = 16 + 4 * 16 + 4 + 8  # title bar + row 4 + offset + middle of the bar
 
 def test_bar_shows_level_and_peak():
     (s,), _ = run("power -25", "power -50", "shot -")
-    assert s(118, BAR_Y) == GREEN and s(122, BAR_Y) != GREEN  # -50 dBFS is half of 240 px
-    assert s(178, BAR_Y) == RED                               # the peak stays at -25 dBFS
+    assert hue(s(118, BAR_Y)) == "green" and hue(s(122, BAR_Y)) != "green"  # -50 dBFS is half of 240 px
+    assert hue(s(178, BAR_Y)) == "red"                               # the peak stays at -25 dBFS
 
 
 def test_reset_clears_the_peak():
     (s,), _ = run("power -25", "touch 60 192", "shot -")
-    assert s(178, BAR_Y) != RED and s(118, BAR_Y) != GREEN
+    assert hue(s(178, BAR_Y)) != "red" and hue(s(118, BAR_Y)) != "green"
 
 
 def test_log_has_one_row_per_second_with_data():

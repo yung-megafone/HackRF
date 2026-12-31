@@ -1,0 +1,219 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: yung-megafone <104199664+yung-megafone@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:27:25 -0600
+Subject: [PATCH] Flatter menu tiles and buttons, calmer default colours
+
+---
+ firmware/application/theme.cpp                | 14 ++++----
+ .../common/portapack_persistent_memory.cpp    |  6 ++--
+ firmware/common/ui.hpp                        | 12 +++----
+ firmware/common/ui_widget.cpp                 | 32 +++++++------------
+ 4 files changed, 28 insertions(+), 36 deletions(-)
+
+diff --git a/firmware/application/theme.cpp b/firmware/application/theme.cpp
+index 43319251..837d79d0 100644
+--- a/firmware/application/theme.cpp
++++ b/firmware/application/theme.cpp
+@@ -348,22 +348,22 @@ ThemeDefault::ThemeDefault() {
+     };
+     bg_light = new Style{
+         .font = font::fixed_8x16,
+-        .background = Color::light_grey(),
++        .background = {72, 78, 90},
+         .foreground = Color::white(),
+     };
+     bg_medium = new Style{
+         .font = font::fixed_8x16,
+-        .background = Color::grey(),
++        .background = {38, 42, 50},
+         .foreground = Color::white(),
+     };
+     bg_dark = new Style{
+         .font = font::fixed_8x16,
+-        .background = Color::dark_grey(),
++        .background = {26, 29, 35},
+         .foreground = Color::white(),
+     };
+     bg_darker = new Style{
+         .font = font::fixed_8x16,
+-        .background = Color::darker_grey(),
++        .background = {16, 18, 22},
+         .foreground = Color::white(),
+     };
+ 
+@@ -459,12 +459,12 @@ ThemeDefault::ThemeDefault() {
+ 
+     option_active = new Style{
+         .font = font::fixed_8x16,
+-        .background = Color::blue(),
++        .background = {28, 100, 170},
+         .foreground = Color::white(),
+     };
+ 
+-    status_active = new Color{0, 255, 0};  // green, the status bar icons when active
+-    bg_table_header = new Color{0, 0, 255};
++    status_active = new Color{90, 210, 130};  // green, the status bar icons when active
++    bg_table_header = new Color{28, 100, 170};
+ }
+ 
+ ThemeGreen::ThemeGreen() {
+diff --git a/firmware/common/portapack_persistent_memory.cpp b/firmware/common/portapack_persistent_memory.cpp
+index 00b2f998..e8d74f25 100644
+--- a/firmware/common/portapack_persistent_memory.cpp
++++ b/firmware/common/portapack_persistent_memory.cpp
+@@ -307,7 +307,7 @@ struct data_t {
+           ui_config2(),
+           config_mode_storage(CONFIG_MODE_NORMAL_VALUE),
+           dst_config(),
+-          menu_color(Color::grey()),
++          menu_color(38, 42, 50),
+           touchscreen_threshold(32) {
+     }
+ };
+@@ -417,7 +417,7 @@ void defaults() {
+     set_encoder_dial_sensitivity(DIAL_SENSITIVITY_NORMAL);
+     set_encoder_dial_direction(false);  // false = normal, true = reverse
+     set_config_speaker_disable(true);   // Disable AK4951 speaker by default (in case of OpenSourceSDRLab H2)
+-    set_menu_color(Color::grey());
++    set_menu_color({38, 42, 50});
+     set_ui_hide_numeric_battery(true);  // hide the numeric battery by default - no space to display it
+ 
+     // Default values for recon app.
+@@ -476,7 +476,7 @@ void init() {
+     set_config_mode_storage_direct(config_mode_backup);
+ 
+     // Firmware upgrade handling - adjust newly defined fields where 0 is an invalid default
+-    if (menu_color().v == 0) set_menu_color(Color::grey());
++    if (menu_color().v == 0 || menu_color().v == Color::grey().v) set_menu_color({38, 42, 50});
+ }
+ 
+ void persist() {
+diff --git a/firmware/common/ui.hpp b/firmware/common/ui.hpp
+index 7f71100c..7e608318 100644
+--- a/firmware/common/ui.hpp
++++ b/firmware/common/ui.hpp
+@@ -160,28 +160,28 @@ struct Color {
+     }
+ 
+     static constexpr Color red() {
+-        return {255, 0, 0};
++        return {240, 84, 84};
+     }
+     static constexpr Color dark_red() {
+         return {159, 0, 0};
+     }
+ 
+     static constexpr Color orange() {
+-        return {255, 175, 0};
++        return {245, 160, 70};
+     }
+     static constexpr Color dark_orange() {
+         return {191, 95, 0};
+     }
+ 
+     static constexpr Color yellow() {
+-        return {255, 255, 0};
++        return {240, 205, 90};
+     }
+     static constexpr Color dark_yellow() {
+         return {191, 191, 0};
+     }
+ 
+     static constexpr Color green() {
+-        return {0, 255, 0};
++        return {90, 210, 130};
+     }
+     static constexpr Color dark_green() {
+         return {0, 159, 0};
+@@ -195,10 +195,10 @@ struct Color {
+     }
+ 
+     static constexpr Color cyan() {
+-        return {0, 255, 255};
++        return {95, 195, 230};
+     }
+     static constexpr Color dark_cyan() {
+-        return {0, 191, 191};
++        return {70, 150, 180};
+     }
+ 
+     static constexpr Color magenta() {
+diff --git a/firmware/common/ui_widget.cpp b/firmware/common/ui_widget.cpp
+index c520a503..1c492c8d 100644
+--- a/firmware/common/ui_widget.cpp
++++ b/firmware/common/ui_widget.cpp
+@@ -1032,8 +1032,8 @@ void Button::paint(Painter& painter) {
+     const auto r = screen_rect();
+ 
+     if (has_focus() || highlighted()) {
+-        bg = style().foreground;
+-        fg = Theme::getInstance()->bg_darkest->background;
++        bg = Theme::getInstance()->option_active->background;
++        fg = Theme::getInstance()->option_active->foreground;
+     } else {
+         bg = Theme::getInstance()->bg_medium->background;
+         fg = style().foreground;
+@@ -1041,13 +1041,7 @@ void Button::paint(Painter& painter) {
+ 
+     const Style paint_style = {style().font, bg, fg};
+ 
+-    painter.draw_rectangle({r.location(), {r.size().width(), 1}}, Theme::getInstance()->bg_light->background);
+-    painter.draw_rectangle({r.location().x(), r.location().y() + r.size().height() - 1, r.size().width(), 1}, Theme::getInstance()->bg_dark->background);
+-    painter.draw_rectangle({r.location().x() + r.size().width() - 1, r.location().y(), 1, r.size().height()}, Theme::getInstance()->bg_dark->background);
+-
+-    painter.fill_rectangle(
+-        {r.location().x(), r.location().y() + 1, r.size().width() - 1, r.size().height() - 2},
+-        paint_style.background);
++    painter.fill_rectangle(r, paint_style.background);
+ 
+     const auto label_r = paint_style.font.size_of(text_);
+     painter.draw_string(
+@@ -1380,14 +1374,12 @@ void NewButton::paint(Painter& painter) {
+ 
+     const auto r = screen_rect();
+     const Style style = paint_style();
++    const Color icon_color = (has_focus() || highlighted()) ? style.foreground : color_;
+ 
+-    painter.draw_rectangle({r.location(), {r.width(), 1}}, Theme::getInstance()->bg_light->background);
+-    painter.draw_rectangle({r.left(), r.top() + r.height() - 1, r.width(), 1}, Theme::getInstance()->bg_dark->background);
+-    painter.draw_rectangle({r.left() + r.width() - 1, r.top(), 1, r.height()}, Theme::getInstance()->bg_dark->background);
+-
+-    painter.fill_rectangle(
+-        {r.left(), r.top() + 1, r.width() - 1, r.height() - 2},
+-        style.background);
++    // Flat tile; the uncovered right and bottom pixel is the gap to the next one.
++    painter.fill_rectangle({r.left(), r.top(), r.width() - 1, r.height() - 1}, style.background);
++    painter.fill_rectangle({r.right() - 1, r.top(), 1, r.height()}, Theme::getInstance()->bg_darkest->background);
++    painter.fill_rectangle({r.left(), r.bottom() - 1, r.width() - 1, 1}, Theme::getInstance()->bg_darkest->background);
+ 
+     int y = r.top();
+     if (vertical_center_) {
+@@ -1409,7 +1401,7 @@ void NewButton::paint(Painter& painter) {
+             painter.draw_bitmap(
+                 bmp_pos,
+                 *bitmap_,
+-                color_,
++                icon_color,
+                 style.background);
+         }
+ 
+@@ -1434,7 +1426,7 @@ void NewButton::paint(Painter& painter) {
+             painter.draw_bitmap(
+                 bmp_pos,
+                 *bitmap_,
+-                color_,
++                icon_color,
+                 style.background);
+         }
+ 
+@@ -1456,8 +1448,8 @@ Style NewButton::paint_style() {
+     MutableStyle s{style()};
+ 
+     if (has_focus() || highlighted()) {
+-        s.background = style().foreground;
+-        s.foreground = Theme::getInstance()->bg_darkest->background;
++        s.background = Theme::getInstance()->option_active->background;
++        s.foreground = Theme::getInstance()->option_active->foreground;
+     } else {
+         s.background = bg_color_;
+         s.foreground = style().foreground;
