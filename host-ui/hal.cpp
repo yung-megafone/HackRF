@@ -115,6 +115,22 @@ void set_pitch_rssi(int32_t, bool) {}
 void shutdown() {}
 }  // namespace baseband
 
+namespace audio {  // silent
+void set_rate(const Rate) {}
+namespace output {
+void start() {}
+void stop() {}
+}  // namespace output
+namespace headphone {
+volume_range_t volume_range() { return {volume_t::decibel(-99), volume_t::decibel(0)}; }
+bool set_volume(const volume_t) { return true; }
+}  // namespace headphone
+}  // namespace audio
+namespace portapack::persistent_memory {
+void set_headphone_volume(const volume_t) {}
+}
+uint8_t ReceiverModel::normalized_headphone_volume() const { return 80; }
+
 namespace app_settings {  // settings are not persisted here
 SettingsManager::SettingsManager(std::string_view name, Mode mode, Options options)
     : SettingsManager{name, mode, options, {}} {}
