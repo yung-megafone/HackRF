@@ -13,7 +13,7 @@ Custom [Mayhem](https://github.com/portapack-mayhem/mayhem-firmware) apps and of
 | `mayhem-firmware/` | Upstream, pinned as a submodule |
 | `tools/` | Toolchain, firmware build, SD card, reflash check |
 | [`docs/DAY_ONE.md`](docs/DAY_ONE.md) | What to do when the hardware arrives |
-| [`docs/DIAL.md`](docs/DIAL.md) | What the dial does, and how to check it on the device |
+| [`docs/DIAL.md`](docs/DIAL.md) | What the dial does, and why the double press cannot be changed |
 | [`docs/APPS.md`](docs/APPS.md) | How a Mayhem app works, using Bench Meter as the example |
 
 ## Setup (Ubuntu 24.04 or Debian)
@@ -71,9 +71,9 @@ tools/build.sh && git add mayhem-firmware
 Commit on a branch of the submodule in its own worktree, then export the commit as a patch:
 
 ```sh
-git -C mayhem-firmware worktree add ../../mayhem-dial -b dial-remap d2be3bcf
-git -C ../mayhem-dial am "$PWD"/patches/*.patch     # then edit and commit --amend
-git -C ../mayhem-dial format-patch -1 --stdout --no-signature --zero-commit > patches/0001-hold-select-to-power-off.patch
+git -C mayhem-firmware worktree add ../../mayhem-work -b my-change d2be3bcf
+# edit and commit in ../mayhem-work, then:
+git -C ../mayhem-work format-patch -1 --stdout --no-signature --zero-commit > patches/0001-my-change.patch
 ```
 
 Run `tools/overlay.py remove` before replacing a patch, so that the old version is taken out first.
