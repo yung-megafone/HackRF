@@ -72,6 +72,11 @@ void ILI9341::draw_pixels(const ui::Rect r, const ui::Color* const colors, const
 
 /* Hardware scrolling is not modelled: Console output wraps in place. */
 void ILI9341::scroll_set_area(const ui::Coord top, const ui::Coord bottom) {
+    if (top < 0 || bottom > ui::screen_height || bottom <= top) {
+        // The real controller shows noise instead of the fixed rows once such an area scrolls.
+        fprintf(stderr, "scroll area %d..%d is not on the screen\n", top, bottom);
+        exit(1);
+    }
     scroll_state.top_area = top;
     scroll_state.height = bottom - top;
 }
