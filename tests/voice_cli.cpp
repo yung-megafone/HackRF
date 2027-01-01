@@ -9,6 +9,8 @@
  *   voice_cli ambe encode            speech, 8 kHz, on stdin -> AMBE+2 frames, 9 bytes each, on stdout
  *   voice_cli ambe decode            AMBE+2 frames -> speech. To stderr, per frame, how many bits were corrected
  *   voice_cli ambe pack|unpack       a frame's 49 bits, one per byte <-> the frame as sent
+ *   voice_cli dmr PERCENT            DMR bursts with this many wrong bits through the receiver: for each field, how many in
+ *                                    1000 came out right and how many wrong
  *   voice_cli codec2 3200|1600       Codec 2's bits on stdin -> speech, 8 kHz
  *   voice_cli play p25|m17|nxdn [KEYS or WIDTH]
  *                                    the channel's I/Q (P25) or discriminator samples on stdin -> the sound at 48 kHz on stdout, and the
@@ -24,10 +26,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <random>
 #include <string>
 #include <vector>
 
 #include "ambe_encoder.hpp"
+#include "dmr_air.hpp"
+#include "dmr_burst.hpp"
 #include "dv_keys.hpp"
 #include "dv_speech_out.hpp"
 #include "m17_call.hpp"
@@ -323,6 +328,94 @@ static int ambe(const std::string& what) {
     return 0;
 }
 
+// The standard prints one burst with all its parity: figure D.1, the idle message.
+static bool is_idle_as_printed() {
+    static const char* const kFigure[13] = {
+        "000111111110100", "100000111101101", "111110001011101", "110011001000101", "000100101000111",
+        "111011010001101", "111100111110010", "001101100011101", "010100100010101", "010011100100011",
+        "101100111101100", "001000010000100", "010010101110110"};
+    const dmr::Info idle = {0xFF, 0x83, 0xDF, 0x17, 0x32, 0x09, 0x4E, 0xD1, 0xE7, 0xCD, 0x8A, 0x91};
+    const auto b = dmr::data_burst(idle, 1, 9, dmr::kBaseData);
+    for (int i = 0; i < 195; i++) {
+        const int at = (i + 1) * 181 % 196, bit = at < 98 ? at : at + 68;
+        if ((b[bit >> 3] >> (7 - bit % 8) & 1) != kFigure[i / 15][i % 15] - '0') return false;
+    }
+    uint8_t info[12];
+    return dv::DmrAir<Pc>::payload(b.data(), info) && !memcmp(info, idle.data(), 12);
+}
+
+static int dmr_bursts(const double percent) {
+    if (!is_idle_as_printed()) return 1;
+    using Air = dv::DmrAir<Pc>;
+    using Sync = Air::Sync;
+    static const std::pair<uint64_t, Sync> kSyncs[] = {
+        {dmr::kBaseVoice, Air::BaseVoice}, {dmr::kBaseData, Air::BaseData}, {dmr::kMobileVoice, Air::MobileVoice}, {dmr::kMobileData, Air::MobileData},
+        {dmr::kSlot1Voice, Air::Slot1Voice}, {dmr::kSlot1Data, Air::Slot1Data}, {dmr::kSlot2Voice, Air::Slot2Voice}, {dmr::kSlot2Data, Air::Slot2Data}};
+    std::mt19937 random{1};
+    std::bernoulli_distribution wrong{percent / 100};
+    const auto any = [&](const uint32_t below) { return random() % below; };
+    const auto damage = [&](auto bytes) {
+        for (auto& b : bytes)
+            for (int i = 0; i < 8; i++) b ^= wrong(random) << i;
+        return bytes;
+    };
+    enum { Sync_, Slot, Type, Header, End, Block, Signalling, Link, Count };
+    static const char* const kNames[Count] = {"sync", "slot", "type", "header", "end", "block", "signalling", "link"};
+    int right[Count]{}, bad[Count]{};
+    const auto count = [&](const int field, const bool accepted, const bool same) { (same ? right : bad)[field] += accepted; };
+    constexpr int kRounds = 5000;
+    for (int n = 0; n < kRounds; n++) {
+        const int cc = any(16), type = any(16), slot = any(2);
+        const bool group = any(2);
+        const uint32_t to = any(1 << 24), from = any(1 << 24);
+        const auto& [word, sync] = kSyncs[any(8)];
+        const auto lc = dmr::link_control(group ? dmr::kGroup : dmr::kUnit, any(256), to, from);
+        const auto is_lc = [&](const uint8_t* x) {
+            const auto a = Air::addresses(x);
+            return !memcmp(x, lc.data(), 9) && a.valid && a.group == group && a.options == lc[2] && a.to == to && a.from == from;
+        };
+        uint8_t info[12];
+        for (const auto& [field, mask] : {std::pair{Header, Air::VoiceHeaderMask}, {End, Air::TerminatorMask}}) {
+            const auto b = damage(dmr::data_burst(dmr::with_parity(lc, mask), cc, type, word));
+            const Sync got = Air::sync(b.data(), 4);
+            count(Sync_, got != Air::NoSync, got == sync);
+            const int t = Air::slot_type(b.data());
+            count(Type, t >= 0, t == (cc << 4 | type));
+            const bool good = Air::payload(b.data(), info) && Air::check_lc(info, mask);
+            count(field, good, is_lc(info));
+            if (Air::check_lc(info, mask) && Air::check_lc(info, mask == Air::TerminatorMask ? Air::VoiceHeaderMask : Air::TerminatorMask)) return 1;
+        }
+        std::array<uint8_t, 10> block;
+        for (auto& x : block) x = any(256);
+        const auto b = damage(dmr::data_burst(dmr::with_crc(block, Air::CsbkMask), cc, type, word));
+        const bool whole = Air::payload(b.data(), info) && Air::check_crc(info, Air::CsbkMask);
+        count(Block, whole, !memcmp(info, block.data(), 10));
+        const int next = Air::slot(damage(dmr::cach(slot)).data());
+        count(Slot, next >= 0, next == slot);
+
+        Air::Pieces pieces;
+        uint8_t speech[27], frames[3][9], got[9];
+        for (auto& x : speech) x = any(256);
+        bool complete = false;
+        for (int i = 0; i < 4; i++) {
+            const int fragment = i == 0 ? Air::First : i == 3 ? Air::Last : Air::Middle;
+            const bool privacy = any(2);
+            const auto sent = dmr::voice_burst(speech, dmr::signalling(cc, privacy, fragment, dmr::pieces(lc)[i]));
+            Air::voice_frames(sent.data(), frames);
+            if (memcmp(frames, speech, 27)) return 1;
+            const auto v = damage(sent);
+            Air::Emb e{};
+            const bool good = Air::emb(v.data(), e);
+            count(Signalling, good, e.colour_code == cc && e.privacy == privacy && e.fragment == fragment);
+            complete = pieces.add(fragment, Air::embedded(v.data()), got);
+        }
+        count(Link, complete, is_lc(got));
+    }
+    static const int kTimes[Count] = {2, 1, 2, 1, 1, 1, 4, 1};
+    for (int i = 0; i < Count; i++) printf("%s %.1f %.1f\n", kNames[i], right[i] * 1000. / kRounds / kTimes[i], bad[i] * 1000. / kRounds / kTimes[i]);
+    return 0;
+}
+
 int main(int argc, char** argv) {
     const std::string mode = argc > 1 ? argv[1] : "", what = argc > 2 ? argv[2] : "";
     using P25 = Player<dv::P25Voice, dv::P25State>;
@@ -337,6 +430,7 @@ int main(int argc, char** argv) {
     if (mode == "tsdu") return make_tsdu(strtoul(what.c_str(), nullptr, 16));
     if (mode == "trunk" && argc >= 3) return trunk(argc, argv);
     if (mode == "ambe") return ambe(what);
+    if (mode == "dmr" && argc == 3) return dmr_bursts(atof(argv[2]));
     if (mode == "imbe") {
         static dv::ImbeDecoder decoder;
         uint8_t f[18], bits[88];

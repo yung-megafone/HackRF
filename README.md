@@ -76,6 +76,7 @@ release/build.py              # release/out/p25-test-N.zip, for the official May
 |---|---|
 | `common/p25_linear_rx.hpp`, `m17_rx.hpp`, `nxdn_rx.hpp` | I/Q or discriminator samples to symbols; P25's copes with simulcast |
 | `common/p25_air.hpp`, `p25_voice.hpp`, `m17_voice.hpp`, `nxdn_voice.hpp` | framing and error correction, call details |
+| `common/dmr_air.hpp` | DMR bursts: fields and error correction, from the ETSI standard; no app here uses it yet |
 | `common/imbe_decoder.hpp`, `codec2_dec.c` | speech decoders of P25 and M17 |
 | `common/ambe_decoder.hpp`, `ambe_encoder.hpp` | AMBE+2, the codec of NXDN and DMR; the encoder is for the tests |
 | `common/p25_trunk.hpp` | follows a trunked system |
