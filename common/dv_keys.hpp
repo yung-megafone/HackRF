@@ -45,6 +45,7 @@ class Keys {
     int count() const { return count_; }            // of this app's system
     int wrong_line() const { return wrong_line_; }  // the first that could not be read, or 0
 
+    template <bool kPhase2 = false>
     void on_state(const P25State& s, KeyStream& out) {
         if (!s.encrypted || s.key_serial == serial_) return;
         const bool next = s.key_serial == next_serial(serial_);
@@ -67,8 +68,8 @@ class Keys {
         const Key* k = find(s.algorithm, s.key_id);
         if (!k) return;
         const int half = s.key_serial & 1;
-        // Before the voice: 11 bytes for the addresses, which are sent in the clear.
-        stream(*k, iv, 8, 11, out.bytes + half * KeyStream::kP25, 202);
+        // Before the voice of Phase 1: 11 bytes for the addresses, which are sent in the clear.
+        stream(*k, iv, 8, kPhase2 ? 0 : 11, out.bytes + half * KeyStream::kP25, kPhase2 ? KeyStream::kDmr : 202);
         out.tag[half] = s.key_serial;
     }
 

@@ -19,7 +19,7 @@ It works and looks like [P25 Trunk](../p25_trunk/README.md): enter a control cha
 
 A Phase 2 call that is already going on is heard after up to half a second: only then is it certain that it is not encrypted.
 
-Not followed: encrypted calls, also not with a key (there is no room for that; P25 Trunk can, in Phase 1), private (radio to radio) calls, calls announced only in multi-block messages, and systems whose control
+Not followed: encrypted calls, also not with a key (there is no room for that; [P25 Trunk](../p25_trunk/README.md) can, in Phase 1, and [P25 P2 Keyed](../p25_p2_keyed/README.md) in Phase 2), private (radio to radio) calls, calls announced only in multi-block messages, and systems whose control
 channel itself is Phase 2.
 
 The speech codec of Phase 2 is AMBE+2, a technology of Digital Voice Systems, Inc.; the decoder is our own, with tables from mbelib.

@@ -14,7 +14,7 @@ set(MODE_CPPSRC
 	proc_nxdn_voice.cpp
 )
 DeclareTargets(PNXV nxdn_voice)
-# DMR Voice and P25 Trunk 2 have no room for the operating system and setup code as the firmware has them, built for speed. A library of its own,
+# DMR Voice, P25 Trunk 2 and P25 P2 Keyed have no room for the operating system and setup code as the firmware has them, built for speed. A library of its own,
 # since options set on the files would change the other images too.
 add_library(voice_kernel OBJECT ${KERNSRC} ${PORTSRC} audio_dma.cpp baseband.cpp baseband_dma.cpp baseband_processor.cpp baseband_thread.cpp
 	debug.cpp event_m4.cpp rssi_dma.cpp rssi_thread.cpp ${COMMON}/baseband_sgpio.cpp ${COMMON}/gpdma.cpp ${COMMON}/thread_wait.cpp)
@@ -37,7 +37,13 @@ set(MODE_CPPSRC
 	proc_p25_trunk2.cpp
 )
 DeclareTargets(PP2T p25_trunk2 ${voice_objects})
-target_compile_definitions(baseband_p25_trunk2.elf PRIVATE ${voice_kernel_defines})
-# The usual 32 KB leave every app at least 8 KB. This one needs less; the build checks that the two fit together.
-target_link_options(baseband_p25_trunk2.elf PRIVATE -Wl,--defsym=LD_M4_FLASH_LEN=40960)
+set(MODE_CPPSRC
+	proc_p25_p2_keyed.cpp
+)
+DeclareTargets(PP2K p25_p2_keyed ${voice_objects})
+# The usual 32 KB leave every app at least 8 KB. These need less; the build checks that the two fit together.
+foreach(image p25_trunk2 p25_p2_keyed)
+	target_compile_definitions(baseband_${image}.elf PRIVATE ${voice_kernel_defines})
+	target_link_options(baseband_${image}.elf PRIVATE -Wl,--defsym=LD_M4_FLASH_LEN=40960)
+endforeach()
 set(MODE_FLAGS "${mode_flags_before}")

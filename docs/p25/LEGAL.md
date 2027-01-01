@@ -21,7 +21,7 @@ recordings sent with a test report.
 
 ## 2. Keys
 
-P25 Voice and P25 Trunk decrypt calls only with a key that you enter. **It cannot find, guess or extract one.** Use it with your own
+P25 Voice, P25 Trunk and P25 P2 Keyed decrypt calls only with a key that you enter. **It cannot find, guess or extract one.** Use it with your own
 radios, or with a system whose operator gave you the key for that purpose.
 
 ## 3. Transmitting

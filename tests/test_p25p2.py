@@ -59,14 +59,14 @@ def save(tmp_path, samples):
     return file
 
 
-def listen(tmp_path, samples, slot=1, group=4660, network=NETWORK, seconds=12, **more):
+def listen(tmp_path, samples, slot=1, group=4660, network=NETWORK, seconds=12, mode="trunk2", options=(), **more):
     """Through the whole system: the grant, then what the channel has."""
     message = grant(BASE, group, 7654321)
     place = 1 << 12 | 200 * 2 + slot - 1  # two calls to a frequency
     message = message[:3] + place.to_bytes(2, "big") + message[5:]
     site = [(0, 0.2, TDMA)] + ([(0.2, 0.4, network)] if network else [])
     files = {f"_{CONTROL}": on_air(tmp_path, control(seconds, *site, (0.5, 0.6, message))), f"_{VOICE}": save(tmp_path, samples), **more}
-    return follow(CONTROL, mode="trunk2", **files)
+    return follow(CONTROL, *options, mode=mode, **files)
 
 
 @functools.cache

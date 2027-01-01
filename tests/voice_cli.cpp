@@ -8,9 +8,11 @@
  *                                    the last fitting one of the keys in a file: rc4, aes, bp, -late without the header, -nokey
  *                                    also without the key's name
  *   voice_cli tsdu NAC               lines of P25 control channel messages (TSBK, 20 hex digits each, up to 3) on stdin -> dibits
- *   voice_cli p2 KIND SEED           speech -> a Phase 2 base station as dibits: a call in slot 1 after 360 ms, slot 2 idle. KIND: clear,
+ *   voice_cli p2 KIND SEED [CRYPT]   speech -> a Phase 2 base station as dibits: a call in slot 1 after 360 ms, slot 2 idle. KIND: clear,
  *                                    late (begun before), encrypted, two (the same speech in slot 2, 0.72 s later, source 2), next
  *                                    (again in slot 1, encrypted, without the first's end). SEED: 12 hex digits, 0, WACN, system, NAC
+ *                                    CRYPT: a file with 138 bytes for each superframe of 360 ms of the last call: algorithm, key ID,
+ *                                    message indicator, key stream
  *   voice_cli imbe                   P25 voice frames, 18 bytes each, on stdin -> speech, 8 kHz
  *   voice_cli ambe encode            speech, 8 kHz, on stdin -> AMBE+2 frames, 9 bytes each, on stdout
  *   voice_cli ambe decode            AMBE+2 frames -> speech. To stderr, per frame, how many bits were corrected
@@ -23,7 +25,7 @@
  *                                    messages to the app on stderr, as host-ui "msg" commands. WIDTH for NXDN: 0 for 6.25 kHz, 1 for
  *                                    12.5. SLOT for DMR: 1, 2, or 0 for either
  *   voice_cli keys KEYS [dmr]        how many P25 or DMR keys were read, and the first wrong line
- *   voice_cli trunk CONTROL [HZ=FILE]... [hold=GROUP] [search] [skip=MS]
+ *   voice_cli trunk|trunk2|p2keyed CONTROL [HZ=FILE]... [hold=GROUP] [search] [skip=MS] [keys=KEYS]
  *                                    a trunked system: the I/Q of each channel over the same time. What the
  *                                    follower does goes to stderr, the sound to stdout
  * Copyright (C) 2026 yung-megafone
@@ -293,11 +295,20 @@ static int play(const char* key_file, const int choice = 0) {
     return 0;
 }
 
-static int send_p2(const std::string& how, const uint64_t seed) {
+static int send_p2(const std::string& how, const uint64_t seed, const char* crypt_file) {
+    std::vector<uint8_t> crypt;
+    if (FILE* f = crypt_file ? fopen(crypt_file, "rb") : nullptr) {
+        for (int c; (c = fgetc(f)) != EOF;) crypt.push_back(c);
+        fclose(f);
+    }
     const auto speech = encode_ambe(input(), 18);
     std::vector<P25P2Call> calls{{0, how == "late" ? -3 : 2, 4660, 7654321, how == "encrypted", how == "next" ? 1 : 0, &speech}};
     if (how == "two") calls.push_back({1, 12, 200, 2, false, 2, &speech});
     if (how == "next") calls.push_back({0, calls[0].voice_end() + 1, 300, 3, true, 0, &speech}), calls[0].ends = false;
+    if (!crypt.empty()) {
+        calls.back().crypt = &crypt;
+        calls.back().encrypted = true;
+    }
     const auto d = p25p2_base(calls, seed);
     fwrite(d.data(), 1, d.size(), stdout);
     return 0;
@@ -318,11 +329,24 @@ static int make_tsdu(const uint16_t nac) {
     return 0;
 }
 
-template <bool kPhase2>
+// Of each trunking app.
+enum App { Trunk1, Trunk2, P2Keyed };
+template <App kApp>
 struct System;
-template <bool kPhase2>
-struct SystemParts {
-    using S = System<false>;
+template <App kApp>
+struct SystemParts {  // Phase 2
+    static constexpr bool kKeys = kApp == P2Keyed;
+    using S = System<kApp>;
+    dv::P25AnyVoice<S, kKeys> voice;
+    dv::P25LinearRx<S, dv::P25AnyTiming> receiver;
+    dv::P25Trunk<S, true, kKeys, !kKeys> trunk;
+    dv::SpeechOut<dv::P25P2Voice<S>::kStartMs> speech{};
+    explicit SystemParts(S& s)
+        : voice{s}, receiver{s}, trunk{s} {}
+};
+template <>
+struct SystemParts<Trunk1> {
+    using S = System<Trunk1>;
     dv::P25Voice<S> voice;
     dv::P25LinearRx<S> receiver;
     dv::P25Trunk<S, false, true> trunk;
@@ -330,22 +354,12 @@ struct SystemParts {
     explicit SystemParts(S& s)
         : voice{s}, receiver{s}, trunk{s} {}
 };
-template <>
-struct SystemParts<true> {
-    using S = System<true>;
-    dv::P25AnyVoice<S> voice;
-    dv::P25LinearRx<S, dv::P25AnyTiming> receiver;
-    dv::P25Trunk<S, true> trunk;
-    dv::SpeechOut<dv::P25P2Voice<S>::kStartMs> speech{};
-    explicit SystemParts(S& s)
-        : voice{s}, receiver{s}, trunk{s} {}
-};
-
-template <bool kPhase2>
-struct System : SystemParts<kPhase2> {
-    using SystemParts<kPhase2>::voice, SystemParts<kPhase2>::receiver, SystemParts<kPhase2>::trunk, SystemParts<kPhase2>::speech;
+template <App kApp>
+struct System : SystemParts<kApp> {
+    static constexpr bool kKeys = kApp != Trunk2;
+    using SystemParts<kApp>::voice, SystemParts<kApp>::receiver, SystemParts<kApp>::trunk, SystemParts<kApp>::speech;
     System()
-        : SystemParts<kPhase2>{*this} {}
+        : SystemParts<kApp>{*this} {}
     dv::KeyStream stream{};
     const dv::KeyStream& keys() const { return stream; }
     std::vector<std::pair<uint32_t, std::vector<int16_t>>> channels;
@@ -356,7 +370,7 @@ struct System : SystemParts<kPhase2> {
     void on_frame(const dv::Frame& f) { voice.feed(f); }
     void on_speech(const int16_t* x, const int n) { speech.write(x, n); }
     void on_state(const dv::P25State& s) {
-        if (!kPhase2) messages.emplace_back(samples, s);
+        if (kKeys) messages.emplace_back(samples, s);
         const bool playing = s.playing;
         if (trunk.on_state(s)) fprintf(stderr, "%u found %u\n", ms(), trunk.control());
         if (playing != playing_) fprintf(stderr, "%u %s %u %u\n", ms(), playing ? "playing" : "silent", s.to, s.from);
@@ -369,14 +383,14 @@ struct System : SystemParts<kPhase2> {
     bool has_keys() const { return app.count(); }
     bool has_key(const uint8_t algorithm, const uint16_t id) const { return app.has(algorithm, id); }
     void run_app() {
-        while (!kPhase2 && !messages.empty() && samples - messages[0].first >= kAppDelay) {
-            app.on_state(messages[0].second, stream);
+        while (kKeys && !messages.empty() && samples - messages[0].first >= kAppDelay) {
+            app.template on_state<kApp == P2Keyed>(messages[0].second, stream);
             messages.erase(messages.begin());
         }
     }
     void tune(const uint32_t hz, const uint8_t slot) {
         const uint64_t seed = static_cast<uint64_t>(trunk.wacn()) << 24 | static_cast<uint64_t>(trunk.system()) << 12 | trunk.nac();
-        for (int i = 0; i < 6; i++) stream.bytes[i] = seed >> (40 - 8 * i);
+        for (int i = 0; i < 6; i++) stream.bytes[dv::KeyStream::kSeed + i] = seed >> (40 - 8 * i);
         stream.choice = slot;
         receiver.select(slot);
         voice.select(slot);
@@ -384,7 +398,7 @@ struct System : SystemParts<kPhase2> {
         if (slot) fprintf(stderr, "%u slot %u\n", ms(), slot);
     }
     void tune(const uint32_t hz) {
-        fprintf(stderr, "%u tune %u %u %u\n", ms(), hz, trunk.mode() == decltype(SystemParts<kPhase2>::trunk)::Following ? trunk.group() : 0, trunk.source());
+        fprintf(stderr, "%u tune %u %u %u\n", ms(), hz, trunk.mode() == decltype(SystemParts<kApp>::trunk)::Following ? trunk.group() : 0, trunk.source());
         tuned = nullptr;
         for (const auto& c : channels)
             if (c.first == hz) tuned = &c.second;
@@ -393,9 +407,9 @@ struct System : SystemParts<kPhase2> {
     int skipped_{0};
 };
 
-template <bool kPhase2>
+template <App kApp>
 static int trunk(const int argc, char** argv) {
-    static System<kPhase2> s;
+    static System<kApp> s;
     size_t length = 0;
     uint32_t skip = 0;
     bool search = false;
@@ -569,9 +583,10 @@ int main(int argc, char** argv) {
     if (mode == "nxdn") return send_nxdn(what);
     if (mode == "m17" && argc == 3) return send_m17(what);
     if (mode == "tsdu") return make_tsdu(strtoul(what.c_str(), nullptr, 16));
-    if (mode == "trunk" && argc >= 3) return trunk<false>(argc, argv);
-    if (mode == "trunk2" && argc >= 3) return trunk<true>(argc, argv);
-    if (mode == "p2" && argc == 4) return send_p2(what, strtoull(argv[3], nullptr, 16));
+    if (mode == "trunk" && argc >= 3) return trunk<Trunk1>(argc, argv);
+    if (mode == "trunk2" && argc >= 3) return trunk<Trunk2>(argc, argv);
+    if (mode == "p2keyed" && argc >= 3) return trunk<P2Keyed>(argc, argv);
+    if (mode == "p2" && argc >= 4) return send_p2(what, strtoull(argv[3], nullptr, 16), argc > 4 ? argv[4] : nullptr);
     if (mode == "ambe") return ambe(what);
     if (mode == "dmr" && argc >= 3) return send_dmr(what, key_file);
     if (mode == "bursts" && argc == 3) return dmr_bursts(atof(argv[2]));

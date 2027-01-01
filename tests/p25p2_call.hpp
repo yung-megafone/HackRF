@@ -7,10 +7,13 @@
 #ifndef P25P2_CALL_H
 #define P25P2_CALL_H
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
 #include <vector>
+
+#include "ambe_codec.hpp"
 
 // Check symbols of Reed-Solomon (63,35) over GF(64), by long division: word is the data, 28 symbols are added to it.
 static void add_checks(std::vector<uint8_t>& word) {
@@ -43,11 +46,18 @@ struct P25P2Call {
     int late;            // voice slots between the last start message and the first voice
     const std::vector<uint8_t>* speech;  // AMBE frames
     bool ends{true};
+    // For each superframe of 360 ms: its sync, 12 bytes, and the 126 of its key stream. Made elsewhere.
+    const std::vector<uint8_t>* crypt{nullptr};
 
     int voice_start() const { return first + 2 + late; }
     int voice_end() const { return voice_start() + speech->size() / (18 * 9) * 5; }
-    std::array<uint8_t, 12> sync() const {  // algorithm, key, message indicator
+    std::array<uint8_t, 12> sync(const int superframe) const {  // algorithm, key, message indicator
         if (!encrypted) return {0x80};
+        std::array<uint8_t, 12> s{};
+        if (crypt) {
+            std::copy_n(&crypt->at(superframe * 138), 12, s.begin());
+            return s;
+        }
         return {0x84, 0x12, 0x34, 1, 2, 3, 4, 5, 6, 7, 8, 9};
     }
 };
@@ -141,7 +151,7 @@ static std::vector<uint8_t> p25p2_base(const std::vector<P25P2Call>& calls, cons
             const bool start = count < call->voice_start();
             std::vector<uint8_t> m(18);
             m[0] = (start ? 1 : call->ends ? 2 : 3) << 5 | (start ? (call->voice_start() - count - 1) << 2 : 0);
-            const auto sync = call->sync();
+            const auto sync = call->sync(0);
             if (start) {
                 for (int i = 0; i < 9; i++) m[1 + i] = sync[3 + i];
                 for (int i = 0; i < 3; i++) m[10 + i] = sync[i];
@@ -154,12 +164,20 @@ static std::vector<uint8_t> p25p2_base(const std::vector<P25P2Call>& calls, cons
             const int at = count - call->voice_start(), part = at % 5, frames = part == 4 ? 2 : 4;
             static constexpr int place[4] = {21, 58, 106, 143};
             for (int f = 0; f < frames; f++) {
-                const uint8_t* const from = &call->speech->at((at / 5 * 18 + part * 4 + f) * 9);
+                std::array<uint8_t, 9> from;
+                std::copy_n(&call->speech->at((at / 5 * 18 + part * 4 + f) * 9), 9, from.begin());
+                if (call->encrypted && call->crypt) {
+                    const uint8_t* const key = &call->crypt->at(at / 5 * 138 + 12 + (part * 4 + f) * 7);
+                    uint8_t bits[49];
+                    dv::AmbeFrame::unpack(from.data(), bits);
+                    for (int i = 0; i < 49; i++) bits[i] ^= key[i / 8] >> (7 - i % 8) & 1;
+                    dv::AmbeFrame::pack(bits, from.data());
+                }
                 std::vector<uint8_t> v;
-                for (int i = 0; i < 36; i++) v.push_back((from[i / 4] >> (6 - 2 * (i % 4)) & 3) ^ (call->encrypted ? (i * 7 + at) >> 2 & 3 : 0));
+                for (int i = 0; i < 36; i++) v.push_back((from[i / 4] >> (6 - 2 * (i % 4)) & 3) ^ (call->encrypted && !call->crypt ? (i * 7 + at) >> 2 & 3 : 0));
                 s.put(place[f], v);
             }
-            const auto sync = call->sync();
+            const auto sync = call->sync(at / 5 + 1);  // of the next one
             std::vector<uint8_t> word;
             for (int i = 0; i < 16; i++) {
                 int v = 0;

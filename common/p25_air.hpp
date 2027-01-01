@@ -127,8 +127,8 @@ struct P25Unit {
     uint8_t block[3][10]{};
 };
 
-// kMissing: which of its two forms Gf64::correct() is used in, as both together are big.
-template <bool kMissing = false>
+// kMissing: which of its two forms Gf64::correct() is used in, as both together are big. kVoice: else only the control channel.
+template <bool kMissing = false, bool kVoice = true>
 class P25AirWith {
    public:
     static constexpr uint8_t kClear = 0x80;  // algorithm: none
@@ -160,7 +160,7 @@ class P25AirWith {
             length_ += kBlock;
             return false;
         }
-        finish();
+        if constexpr (kVoice) finish();
         count_ = -1;
         return true;
     }
@@ -190,6 +190,7 @@ class P25AirWith {
         const uint16_t nac = id >> 4;
         unit_.nac = nac;
         unit_.type = id & 15;
+        if (!kVoice && unit_.type != P25Unit::Control) return false;
         unit_.link_ok = unit_.sync_ok = false;
         unit_.blocks = 0;
         tried_ = 0;

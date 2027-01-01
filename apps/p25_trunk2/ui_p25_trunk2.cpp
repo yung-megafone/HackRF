@@ -23,7 +23,7 @@ void Radio::tune(const uint32_t hz, const uint8_t to_slot) {
     slot = to_slot;
     // For the radio image: where Phase 2's scrambler starts, then which slot, which makes it look at the former.
     auto& out = *reinterpret_cast<dv::KeyStream*>(shared_memory.bb_data.data);
-    volatile uint8_t* const seed = out.bytes;
+    volatile uint8_t* const seed = out.bytes + dv::KeyStream::kSeed;
     const uint32_t wacn = trunk->wacn(), site = static_cast<uint32_t>(trunk->system()) << 12 | trunk->nac();
     seed[0] = wacn >> 16;
     seed[1] = wacn >> 8;

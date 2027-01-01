@@ -15,7 +15,8 @@ namespace dv {
  * as the tag. It has no key: no tag, no sound. */
 struct KeyStream {
     static constexpr int kP25 = 252;  // bytes of a superframe: 18 x 11, and 2 unused ones after the 8th and 17th
-    static constexpr int kDmr = 126;  // 18 x 7, of which 49 bits are used
+    static constexpr int kDmr = 126;  // 18 x 7, of which 49 bits are used. P25 Phase 2 has as many, in the places of Phase 1
+    static constexpr int kSeed = 498;  // where the trunking apps put the 6 bytes that Phase 2's scrambler starts from
 
     volatile uint8_t choice;  // the slot or channel width to hear
     volatile uint8_t tag[4];  // P25: by serial % 2; DMR: the same + 2 for slot 2

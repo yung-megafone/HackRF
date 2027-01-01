@@ -20,9 +20,11 @@
 
 namespace dv {
 
-class P25P2Air {
+// kKeys: also tell what is needed to keep count of the voice bursts, as the key stream depends on it.
+template <bool kKeys = false>
+class P25P2AirWith {
    public:
-    enum Event : uint8_t { Nothing, Voice, Mac };
+    enum Event : uint8_t { Nothing, Voice, Mac, Lost };  // Lost: one of our slots for voice, and not readable. Only with kKeys
     static constexpr int kSlots = 12, kSlot = 180, kHead = 20;  // the last two in dibits
     static constexpr int kSeed = 6;                             // bytes: 4 bits 0, WACN 20, system 12, NAC 12
 
@@ -41,6 +43,7 @@ class P25P2Air {
         history_ = 0;
         count_ = -1;
         slot_ = -1;
+        if constexpr (kKeys) gap_ = true;
         memset(sync_, 0, sizeof(sync_));
     }
 
@@ -50,6 +53,7 @@ class P25P2Air {
         if (count_ != kHead - 1 && __builtin_popcountll(history_ ^ kSync) <= 4) {
             count_ = kHead - 1;
             slot_ = -1;
+            if constexpr (kKeys) gap_ = true;
         }
         if (count_ < 0) return Nothing;
         data_[count_++] = dibit;
@@ -65,6 +69,23 @@ class P25P2Air {
     bool sync_ok() const { return sync_ok_; }
     uint8_t algorithm() const { return sync_[0] << 2 | sync_[1] >> 4; }
     uint16_t key_id() const { return (sync_[1] & 15) << 12 | sync_[2] << 6 | sync_[3]; }
+
+    // The first 8 bytes of the message indicator; the ninth is always 0.
+    void indicator(uint8_t* out) const {
+        for (int i = 0; i < 8; i++) {
+            const int at = 4 + i * 8 / 6, skip = i * 8 % 6;
+            out[i] = (sync_[at] << 6 | sync_[at + 1]) >> (4 - skip);
+        }
+    }
+
+    // Of the slot that the last event was for: one of the 5 in a superframe that can have voice.
+    bool voice_slot() const { return slot_ < 10; }
+    // Once true if slots may have gone uncounted before this event.
+    bool gap() {
+        const bool was = gap_;
+        gap_ = false;
+        return was;
+    }
 
     const uint8_t* mac() const { return mac_; }
     int mac_length() const { return mac_length_; }  // bytes
@@ -93,8 +114,13 @@ class P25P2Air {
         const int channel = value >> 5, third = value >> 3 & 3;
         if (best == 8 || channel > 1 || third > 2) return;
         // A bad one must not move a count that runs.
-        if (slot_ < 0 || best <= 3) slot_ = third * 4 + channel;
+        if (slot_ < 0 || best <= 3) {
+            if constexpr (kKeys) gap_ |= slot_ != third * 4 + channel;
+            slot_ = third * 4 + channel;
+        }
     }
+
+    Event unreadable() const { return kKeys && slot_ < 10 ? Lost : Nothing; }
 
     Event burst() {
         if (slot_ < 0 || ((slot_ ^ slot_ / 10) & 1) != channel_) return Nothing;
@@ -108,7 +134,7 @@ class P25P2Air {
             if (is != 1) memmove(sync_, sync_ + 4, 12), symbols(94, 4, sync_ + 12);
             if (is < 2) return voice(is == 1);
         }
-        if (is < 2 || is > 5) return Nothing;
+        if (is < 2 || is > 5) return unreadable();
         return signalling(is >= 4, !(is & 1));
     }
 
@@ -148,7 +174,7 @@ class P25P2Air {
             word[i / 3] = word[i / 3] << 2 | (scrambled ? clear(at) : data_[at]);
             at++;
         }
-        if (gf_.correct<true>(word, sent + missing, 28, missing) < 0) return Nothing;
+        if (gf_.correct<true>(word, sent + missing, 28, missing) < 0) return unreadable();
         mac_length_ = (info * 6 - 12) / 8;
         memset(mac_, 0, sizeof(mac_));
         uint16_t check = 0;
@@ -158,7 +184,7 @@ class P25P2Air {
                 mac_[i >> 3] |= bit << (7 - (i & 7));
                 check = (check << 1 ^ ((check >> 11 ^ bit) & 1 ? 0x897 : 0)) & 0xFFF;
             } else {
-                if ((check >> 11 ^ bit ^ 1) & 1) return Nothing;  // sent inverted
+                if ((check >> 11 ^ bit ^ 1) & 1) return unreadable();  // sent inverted
                 check <<= 1;
             }
         }
@@ -172,6 +198,7 @@ class P25P2Air {
     uint8_t channel_{0};
     uint8_t frames_{0};
     bool sync_ok_{false};
+    bool gap_{true};
     uint8_t mac_length_{0};
     uint8_t mac_[21]{};
     uint8_t sync_[16]{};
@@ -179,6 +206,7 @@ class P25P2Air {
     uint8_t data_[kSlot]{};
     uint8_t scramble_[kSlots * kSlot / 4]{};
 };
+using P25P2Air = P25P2AirWith<>;
 
 }  // namespace dv
 

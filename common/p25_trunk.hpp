@@ -15,12 +15,13 @@ namespace dv {
 
 /* Radio: void tune(uint32_t hz)
  * With kPhase2 the calls of Phase 2 are followed too, and it is void tune(uint32_t hz, uint8_t slot): 0 for Phase 1, else 1 or 2.
- * With kKeys encrypted calls are followed too: bool has_keys(), and bool has_key(uint8_t algorithm, uint16_t id). */
-template <typename Radio, bool kPhase2 = false, bool kKeys = false>
+ * With kKeys encrypted calls are followed too: bool has_keys(), and bool has_key(uint8_t algorithm, uint16_t id).
+ * Without kPhase1 the calls of Phase 1 are left out. */
+template <typename Radio, bool kPhase2 = false, bool kKeys = false, bool kPhase1 = true>
 class P25Trunk {
    public:
     enum Mode : uint8_t { Control, Following, Searching };
-    enum Skipped : uint8_t { Nothing, Encrypted, Phase2, NoPlan };
+    enum Skipped : uint8_t { Nothing, Encrypted, Phase2, NoPlan, Phase1 };
 
     explicit P25Trunk(Radio& radio)
         : radio_{radio} {}
@@ -225,6 +226,7 @@ class P25Trunk {
         if (!p.slots) return note(NoPlan, group);  // sent every few seconds
         const bool shared = p.slots > 1;
         if (shared && (!kPhase2 || p.slots != 2)) return note(Phase2, group);
+        if (!kPhase1 && !shared) return note(Phase1, group);
         // The scrambler of Phase 2 starts from the numbers of network and system.
         if (shared && !wacn_) return note(NoPlan, group);
         note(Nothing, 0);
