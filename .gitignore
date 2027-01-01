@@ -9,3 +9,8 @@ __pycache__/
 *.cf32
 *.cfile
 *.wav
+/release/build/
+/release/out/
+/tests/build/
+!/tests/speech.wav
+DVKEYS.TXT

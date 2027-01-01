@@ -1,0 +1,285 @@
+/*
+ * PC side of the tests of the voice apps.
+ *   voice_cli m17 KIND               Codec 2's bits on stdin -> an M17 transmission as dibits on stdout, 0xFF for no signal.
+ *                                    KIND: 3200, 1600, late, late1600, text, relay, aes, data, packet, test, next
+ *   voice_cli tsdu NAC               lines of P25 control channel messages (TSBK, 20 hex digits each, up to 3) on stdin -> dibits
+ *   voice_cli imbe                   P25 voice frames, 18 bytes each, on stdin -> speech, 8 kHz
+ *   voice_cli codec2 3200|1600       Codec 2's bits on stdin -> speech, 8 kHz
+ *   voice_cli play p25|m17 [KEYS]    the channel's I/Q (P25) or discriminator samples (M17) on stdin -> the sound at 48 kHz on
+ *                                    stdout, and the messages to the app on stderr, as host-ui "msg" commands
+ *   voice_cli keys KEYS              how many P25 keys were read, and the first wrong line
+ *   voice_cli trunk CONTROL [HZ=FILE]... [hold=GROUP] [search] [skip=MS]
+ *                                    a trunked system: the I/Q of each channel over the same time. What the
+ *                                    follower does goes to stderr, the sound to stdout
+ * Copyright (C) 2026 yung-megafone
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "dv_keys.hpp"
+#include "dv_speech_out.hpp"
+#include "m17_call.hpp"
+#include "m17_rx.hpp"
+#include "m17_voice.hpp"
+#include "p25_linear_rx.hpp"
+#include "p25_trunk.hpp"
+#include "p25_tsdu.hpp"
+#include "p25_voice.hpp"
+
+struct Pc;
+using Keys = dv::Keys<Pc, false>;
+static void read_keys(Keys& keys, const char* name) {
+    FILE* f = name ? fopen(name, "rb") : nullptr;
+    if (!f) return;
+    for (int c; (c = fgetc(f)) != EOF;) keys.read(c);
+    keys.read('\n');
+    fclose(f);
+}
+
+static std::vector<int16_t> input() {
+    std::vector<int16_t> all;
+    int16_t x[4096];
+    for (size_t n; (n = fread(x, 2, 4096, stdin)) > 0;) all.insert(all.end(), x, x + n);
+    return all;
+}
+
+static std::vector<uint8_t> out;  // dibits
+static void silence(const int dibits) { out.insert(out.end(), dibits, 0xFF); }
+
+static int send_m17(const std::string& how) {
+    std::vector<uint8_t> bits, payload;
+    for (int c; (c = getchar()) != EOF;) bits.push_back(c);
+    const auto is = [&](const char* x) { return how.find(x) != std::string::npos; };
+    m17::Call c{"@ALL", "AB1CDE/P", 5 << 7 | 1, {}};
+    const bool half = is("1600");
+    c.type |= half ? 6 : is("data") ? 2 : 4;
+    if (is("text"))
+        for (const auto& [control, text] : {std::pair{0x71, "Hello from th"}, {0x72, "e test bench,"}, {0x74, " over.       "}}) {
+            c.meta.push_back({uint8_t(control)});
+            c.meta.back().insert(c.meta.back().end(), text, text + 13);
+        }
+    if (is("relay")) {
+        c.type |= 2 << 5;
+        c.meta.push_back(m17::address("W2XYZ"));
+        for (const uint8_t x : m17::address("M17-M17 C")) c.meta[0].push_back(x);
+    }
+    if (is("aes")) c.type |= 2 << 3 | 2 << 5, c.meta.push_back({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14});
+    if (is("late")) c.header = false, c.first = 8;
+    if (half) {  // the other half of each frame is something else
+        for (size_t at = 0; at + 8 <= bits.size(); at += 8) {
+            payload.insert(payload.end(), &bits[at], &bits[at] + 8);
+            payload.insert(payload.end(), 8, uint8_t(at * 37));
+        }
+    } else {
+        payload = bits;
+    }
+    payload.resize((payload.size() + 15) / 16 * 16);
+    m17::Transmitter tx{out};
+    silence(300);
+    if (is("test")) {
+        for (int i = 0; i < 25; i++) tx.frame(0xDF55, m17::Bits(368, i & 1));
+    } else if (is("packet")) {
+        c.type &= ~7;
+        c.packet(tx, std::vector<uint8_t>(400, 'x'));
+    } else {
+        c.end = !is("next");
+        c.stream(tx, payload);
+        if (is("next")) {
+            silence(2400);
+            c.end = true, c.from = "K9ZZ", c.to = "#TESTNET";
+            c.stream(tx, payload);
+        }
+    }
+    silence(2400);
+    fwrite(out.data(), 1, out.size(), stdout);
+    return 0;
+}
+
+// The app's part: gets a message after this time, as it has to draw the screen too.
+static constexpr uint32_t kAppDelay = 48 * 25;
+
+template <template <typename> class Voice, typename State>
+struct Player {
+    dv::KeyStream stream{};
+    Keys app{};
+    std::vector<std::pair<uint32_t, State>> messages{};
+    const dv::KeyStream& keys() const { return stream; }
+    void run_app() {
+        while (!messages.empty() && samples - messages[0].first >= kAppDelay) {
+            if constexpr (std::is_same_v<State, dv::P25State>) app.on_state(messages[0].second, stream);
+            messages.erase(messages.begin());
+        }
+    }
+    dv::SpeechOut speech{};
+    Voice<Player> voice{*this};
+    uint32_t samples{0};
+    template <typename Frame>
+    void on_frame(const Frame& f) { voice.feed(f, samples / 48); }
+    void on_speech(const int16_t* x, const int n) { speech.write(x, n); }
+    void on_state(const State& s) {
+        messages.emplace_back(samples, s);
+        fprintf(stderr, "msg 113 ");  // the messages' kId
+        for (size_t i = 0; i < sizeof s; i++) fprintf(stderr, "%02x", reinterpret_cast<const uint8_t*>(&s)[i]);
+        fprintf(stderr, "\n");
+    }
+};
+
+template <typename Player, typename Receiver>
+static int play(const char* key_file) {
+    static Player player;
+    read_keys(player.app, key_file);
+    static Receiver receiver{player};
+    const auto all = input();
+    constexpr bool iq = requires { receiver.feed(0, 0); };
+    constexpr size_t buffer = iq ? 64 : 32;
+    for (size_t at = 0; at + buffer <= all.size(); at += buffer) {  // the device's buffers
+        for (int i = 0; i < 32; i++, player.samples++) {
+            if constexpr (iq)
+                receiver.feed(all[at + 2 * i], all[at + 2 * i + 1]);
+            else
+                receiver.feed(all[at + i]);
+        }
+        player.run_app();
+        int16_t x[32];
+        player.speech.read(x, 32);
+        fwrite(x, 2, 32, stdout);
+    }
+    return 0;
+}
+
+static int make_tsdu(const uint16_t nac) {
+    char line[256];
+    while (fgets(line, sizeof line, stdin)) {
+        std::vector<Tsbk> messages;
+        for (char* p = strtok(line, " \n"); p; p = strtok(nullptr, " \n")) {
+            Tsbk m;
+            for (int i = 0; i < 10; i++) m[i] = std::stoi(std::string(p + 2 * i, 2), nullptr, 16);
+            messages.push_back(m);
+        }
+        const auto d = tsdu(nac, messages);
+        fwrite(d.data(), 1, d.size(), stdout);
+    }
+    return 0;
+}
+
+struct System {
+    dv::KeyStream stream{};
+    const dv::KeyStream& keys() const { return stream; }
+    dv::SpeechOut speech{};
+    dv::P25Voice<System> voice{*this};
+    dv::P25LinearRx<System> receiver{*this};
+    dv::P25Trunk<System> trunk{*this};
+    std::vector<std::pair<uint32_t, std::vector<int16_t>>> channels;
+    const std::vector<int16_t>* tuned{nullptr};
+    uint32_t samples{0};
+
+    uint32_t ms() const { return samples / 48; }
+    void on_frame(const dv::Frame& f) { voice.feed(f); }
+    void on_speech(const int16_t* x, const int n) { speech.write(x, n); }
+    void on_state(const dv::P25State& s) {
+        const bool playing = s.playing;
+        if (trunk.on_state(s)) fprintf(stderr, "%u found %u\n", ms(), trunk.control());
+        if (playing != playing_) fprintf(stderr, "%u %s %u %u\n", ms(), playing ? "playing" : "silent", s.to, s.from);
+        playing_ = playing;
+        if (trunk.skipped() != skipped_) fprintf(stderr, "%u skipped %d %u\n", ms(), trunk.skipped(), trunk.skipped_group());
+        skipped_ = trunk.skipped();
+    }
+    void tune(const uint32_t hz) {
+        fprintf(stderr, "%u tune %u %u %u\n", ms(), hz, trunk.mode() == trunk.Following ? trunk.group() : 0, trunk.source());
+        tuned = nullptr;
+        for (const auto& c : channels)
+            if (c.first == hz) tuned = &c.second;
+    }
+    bool playing_{false};
+    int skipped_{0};
+};
+
+static int trunk(const int argc, char** argv) {
+    static System s;
+    size_t length = 0;
+    uint32_t skip = 0;
+    bool search = false;
+    for (int i = 3; i < argc; i++) {
+        const std::string a = argv[i];
+        const auto at = a.find('=');
+        const std::string name = a.substr(0, at), value = at == std::string::npos ? "" : a.substr(at + 1);
+        if (name == "hold") s.trunk.hold(atoi(value.c_str()));
+        else if (name == "skip") skip = atoi(value.c_str());
+        else if (name == "search") search = true;
+        else {
+            FILE* f = fopen(value.c_str(), "rb");
+            if (!f) return 2;
+            std::vector<int16_t> x(1 << 24);
+            x.resize(fread(x.data(), 2, x.size(), f));
+            fclose(f);
+            length = std::max(length, x.size() / 2);
+            s.channels.emplace_back(strtoul(name.c_str(), nullptr, 10), std::move(x));
+        }
+    }
+    s.trunk.start(strtoul(argv[2], nullptr, 10));
+    if (search) s.trunk.search();
+    uint32_t random = 1;
+    for (; s.samples < length; s.samples++) {
+        if (s.samples % 800 == 0) s.trunk.tick(s.ms());
+        if (skip && s.ms() == skip) s.trunk.skip(), skip = 0;
+        random = random * 1664525 + 1013904223;
+        int16_t re = static_cast<int32_t>(random) >> 26, im = static_cast<int32_t>(random << 9) >> 26;
+        if (s.tuned && s.samples < s.tuned->size() / 2) re += (*s.tuned)[2 * s.samples], im += (*s.tuned)[2 * s.samples + 1];
+        s.receiver.feed(re, im);
+        if (s.samples % 32 == 31) {
+            int16_t x[32];
+            s.speech.read(x, 32);
+            fwrite(x, 2, 32, stdout);
+        }
+    }
+    fprintf(stderr, "end nac %x system %x control %d\n", s.trunk.nac(), s.trunk.system(), s.trunk.heard_control());
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    const std::string mode = argc > 1 ? argv[1] : "", what = argc > 2 ? argv[2] : "";
+    using P25 = Player<dv::P25Voice, dv::P25State>;
+    using M17 = Player<dv::M17Voice, dv::M17State>;
+    const char* const key_file = argc > 3 ? argv[3] : nullptr;
+    if (mode == "play" && what == "p25") return play<P25, dv::P25LinearRx<P25>>(key_file);
+    if (mode == "play" && what == "m17") return play<M17, dv::M17Rx<M17>>(nullptr);
+    if (mode == "m17" && argc == 3) return send_m17(what);
+    if (mode == "tsdu") return make_tsdu(strtoul(what.c_str(), nullptr, 16));
+    if (mode == "trunk" && argc >= 3) return trunk(argc, argv);
+    if (mode == "imbe") {
+        static dv::ImbeDecoder decoder;
+        uint8_t f[18], bits[88];
+        while (fread(f, 1, 18, stdin) == 18) {
+            int16_t x[160];
+            const auto errors = dv::imbe_channel(f, bits);
+            decoder.decode(bits, errors, x);
+            fwrite(x, 2, 160, stdout);
+        }
+        return 0;
+    }
+    if (mode == "codec2") {
+        static codec2_decoder decoder;
+        codec2_dec_init(&decoder);
+        uint8_t in[8];
+        while (fread(in, 1, 8, stdin) == 8) {
+            int16_t x[320];
+            if (what == "3200") codec2_dec_3200(&decoder, in, x);
+            else codec2_dec_1600(&decoder, in, x);
+            fwrite(x, 2, what == "3200" ? 160 : 320, stdout);
+        }
+        return 0;
+    }
+    if (mode == "keys" && argc == 3) {
+        Keys keys;
+        read_keys(keys, argv[2]);
+        printf("%d %d\n", keys.count(), keys.wrong_line());
+        return 0;
+    }
+    fprintf(stderr, "see the top of voice_cli.cpp\n");
+    return 2;
+}
