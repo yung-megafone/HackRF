@@ -10,4 +10,8 @@ set(MODE_CPPSRC
 	../common/codec2_dec.c
 )
 DeclareTargets(PM1V m17_voice)
+set(MODE_CPPSRC
+	proc_nxdn_voice.cpp
+)
+DeclareTargets(PNXV nxdn_voice)
 set(MODE_FLAGS "${mode_flags_before}")

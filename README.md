@@ -12,6 +12,7 @@ Custom [Mayhem](https://github.com/portapack-mayhem/mayhem-firmware) apps and of
 | [`apps/p25_voice/`](apps/p25_voice/README.md) | P25 Voice: plays P25 Phase 1 calls on one channel, also encrypted ones with your own keys |
 | [`apps/p25_trunk/`](apps/p25_trunk/README.md) | P25 Trunk: follows the clear calls of a P25 trunked system |
 | [`apps/m17_voice/`](apps/m17_voice/README.md) | M17 Voice: plays clear M17 calls. Not yet tried on the device |
+| [`apps/nxdn_voice/`](apps/nxdn_voice/README.md) | NXDN Voice: plays clear NXDN calls. Not yet confirmed on the air |
 | `common/`, `baseband/` | Receivers and speech decoders of the voice apps, and their images for the radio processor |
 | `tests/` | PC tests of the voice apps: whole calls as I/Q, through the firmware's filters |
 | `release/` | Packages the P25 apps for the official Mayhem v3.0.0, with their manual |
@@ -73,10 +74,10 @@ release/build.py              # release/out/p25-test-N.zip, for the official May
 
 | Where | What |
 |---|---|
-| `common/p25_linear_rx.hpp`, `m17_rx.hpp` | I/Q or discriminator samples to symbols; P25's copes with simulcast |
-| `common/p25_air.hpp`, `p25_voice.hpp`, `m17_voice.hpp` | framing and error correction, call details |
+| `common/p25_linear_rx.hpp`, `m17_rx.hpp`, `nxdn_rx.hpp` | I/Q or discriminator samples to symbols; P25's copes with simulcast |
+| `common/p25_air.hpp`, `p25_voice.hpp`, `m17_voice.hpp`, `nxdn_voice.hpp` | framing and error correction, call details |
 | `common/imbe_decoder.hpp`, `codec2_dec.c` | speech decoders of P25 and M17 |
-| `common/ambe_decoder.hpp`, `ambe_encoder.hpp` | AMBE+2, the codec of DMR and NXDN; no app here uses it yet, and the encoder is for the tests |
+| `common/ambe_decoder.hpp`, `ambe_encoder.hpp` | AMBE+2, the codec of NXDN and DMR; the encoder is for the tests |
 | `common/p25_trunk.hpp` | follows a trunked system |
 | `common/dv_keys.hpp`, `dv_keystream.hpp` | your own keys, and how they get to the radio processor |
 | `baseband/voice_processor.hpp` | what the radio images share |

@@ -33,6 +33,9 @@ def cli(*args, data=b""):
 
 
 def firmware_taps(name):
+    if name == "taps_nxdn_6k25_channel":
+        body = re.search(r"\{\{(.*?)\}\}", (LAB / "common/nxdn_channel_taps.hpp").read_text(), re.S).group(1)
+        return np.array([int(x) for x in body.split(",")]) / 65536
     body = re.search(name + r"\{.*?\.taps = \{\{(.*?)\}\}", TAPS, re.S).group(1)
     return np.array([int(x) for x in re.findall(r"-?\d+", body)]) / 65536
 
@@ -61,13 +64,13 @@ def modulate(dibits, noise_seed=1, snr_db=None, tune_error_hz=0, deviation=1.0, 
     return iq
 
 
-def channel_iq(iq):
+def channel_iq(iq, channel="taps_12k5_channel"):
     x = signal.lfilter(firmware_taps("taps_12k5_decim_1"), 1, iq)[::8]
-    return signal.lfilter(firmware_taps("taps_12k5_channel"), 1, x)
+    return signal.lfilter(firmware_taps(channel), 1, x)
 
 
-def discriminate(iq):
-    x = channel_iq(iq)
+def discriminate(iq, channel="taps_12k5_channel"):
+    x = channel_iq(iq, channel)
     hz = np.angle(x[1:] * np.conj(x[:-1])) * 48000 / (2 * np.pi)
     return np.clip(hz * 4, -32768, 32767).astype("<i2")
 

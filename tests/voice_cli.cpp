@@ -2,14 +2,17 @@
  * PC side of the tests of the voice apps.
  *   voice_cli m17 KIND               Codec 2's bits on stdin -> an M17 transmission as dibits on stdout, 0xFF for no signal.
  *                                    KIND: 3200, 1600, late, late1600, text, relay, aes, data, packet, test, next
+ *   voice_cli nxdn KIND              speech, 8 kHz, on stdin -> an NXDN transmission as dibits. KIND: nothing, late, des, unit,
+ *                                    steal, next, wide, wide-late, wide-efr
  *   voice_cli tsdu NAC               lines of P25 control channel messages (TSBK, 20 hex digits each, up to 3) on stdin -> dibits
  *   voice_cli imbe                   P25 voice frames, 18 bytes each, on stdin -> speech, 8 kHz
  *   voice_cli ambe encode            speech, 8 kHz, on stdin -> AMBE+2 frames, 9 bytes each, on stdout
  *   voice_cli ambe decode            AMBE+2 frames -> speech. To stderr, per frame, how many bits were corrected
  *   voice_cli ambe pack|unpack       a frame's 49 bits, one per byte <-> the frame as sent
  *   voice_cli codec2 3200|1600       Codec 2's bits on stdin -> speech, 8 kHz
- *   voice_cli play p25|m17 [KEYS]    the channel's I/Q (P25) or discriminator samples (M17) on stdin -> the sound at 48 kHz on
- *                                    stdout, and the messages to the app on stderr, as host-ui "msg" commands
+ *   voice_cli play p25|m17|nxdn [KEYS or WIDTH]
+ *                                    the channel's I/Q (P25) or discriminator samples on stdin -> the sound at 48 kHz on stdout, and the
+ *                                    messages to the app on stderr, as host-ui "msg" commands. WIDTH for NXDN: 0 for 6.25 kHz, 1 for 12.5
  *   voice_cli keys KEYS              how many P25 keys were read, and the first wrong line
  *   voice_cli trunk CONTROL [HZ=FILE]... [hold=GROUP] [search] [skip=MS]
  *                                    a trunked system: the I/Q of each channel over the same time. What the
@@ -30,6 +33,9 @@
 #include "m17_call.hpp"
 #include "m17_rx.hpp"
 #include "m17_voice.hpp"
+#include "nxdn_call.hpp"
+#include "nxdn_rx.hpp"
+#include "nxdn_voice.hpp"
 #include "p25_linear_rx.hpp"
 #include "p25_trunk.hpp"
 #include "p25_tsdu.hpp"
@@ -104,6 +110,49 @@ static int send_m17(const std::string& how) {
     return 0;
 }
 
+static std::vector<uint8_t> encode_ambe(const std::vector<int16_t>& speech) {
+    static dv::AmbeEncoder encoder;
+    constexpr size_t kSize = dv::AmbeEncoder::kSamples;
+    std::vector<uint8_t> frames;
+    // Whole NXDN frames of four
+    for (size_t at = 0; at < speech.size() + dv::AmbeEncoder::kDelay * kSize || frames.size() % 36; at += kSize) {
+        int16_t x[kSize] = {};
+        for (size_t i = 0; i < kSize && at + i < speech.size(); i++) x[i] = speech[at + i];
+        uint8_t f[9];
+        if (encoder.encode(x, f)) frames.insert(frames.end(), f, f + 9);
+    }
+    return frames;
+}
+
+static int send_nxdn(const std::string& how) {
+    const auto speech = encode_ambe(input());
+    const auto is = [&](const char* x) { return how.find(x) != std::string::npos; };
+    nxdn::Call c{};
+    c.from = 1234, c.to = 56789, c.call_type = 1;
+    c.wide = is("wide"), c.full_rate = is("efr");
+    c.header = !is("late"), c.release = !is("next");
+    c.steal = is("steal") ? 20 : -1;
+    if (is("des")) c.cipher = 2, c.key = 17;
+    if (is("unit")) c.call_type = 4, c.cc = 0x80;
+    // Before the first sync: 12 symbols that let the receiver settle.
+    static const uint8_t preamble[12] = {1, 1, 1, 3, 1, 3, 1, 1, 3, 3, 3, 1};
+    const nxdn::Transmitter tx{out, 9};
+    const auto call = [&] {
+        silence(300);
+        out.insert(out.end(), preamble, preamble + 12);
+        c.send(tx, speech);
+    };
+    call();
+    if (is("next")) {
+        silence(3600);
+        c.from = 4321;
+        call();
+    }
+    silence(1200);
+    fwrite(out.data(), 1, out.size(), stdout);
+    return 0;
+}
+
 // The app's part: gets a message after this time, as it has to draw the screen too.
 static constexpr uint32_t kAppDelay = 48 * 25;
 
@@ -134,10 +183,11 @@ struct Player {
 };
 
 template <typename Player, typename Receiver>
-static int play(const char* key_file) {
+static int play(const char* key_file, const int width = 0) {
     static Player player;
     read_keys(player.app, key_file);
     static Receiver receiver{player};
+    if constexpr (requires { receiver.select(Receiver::k6k25); }) receiver.select(static_cast<typename Receiver::Width>(width));
     const auto all = input();
     constexpr bool iq = requires { receiver.feed(0, 0); };
     constexpr size_t buffer = iq ? 64 : 32;
@@ -247,19 +297,14 @@ static int trunk(const int argc, char** argv) {
 
 static int ambe(const std::string& what) {
     using Frame = dv::AmbeFrame;
-    static dv::AmbeEncoder encoder;
     static dv::AmbeDecoder decoder;
     constexpr size_t kSamples = dv::AmbeDecoder::kSamples;
     int16_t x[kSamples];
     uint8_t f[9], bits[Frame::kBits];
     if (what == "encode") {
-        int late = 0;
-        while (true) {
-            const size_t n = fread(x, 2, kSamples, stdin);
-            if (n < kSamples && late++ == dv::AmbeEncoder::kDelay) return 0;
-            for (size_t i = n; i < kSamples; i++) x[i] = 0;
-            if (encoder.encode(x, f)) fwrite(f, 1, 9, stdout);
-        }
+        const auto frames = encode_ambe(input());
+        fwrite(frames.data(), 1, frames.size(), stdout);
+        return 0;
     }
     if (what == "pack") {
         while (fread(bits, 1, Frame::kBits, stdin) == Frame::kBits) Frame::pack(bits, f), fwrite(f, 1, 9, stdout);
@@ -282,9 +327,12 @@ int main(int argc, char** argv) {
     const std::string mode = argc > 1 ? argv[1] : "", what = argc > 2 ? argv[2] : "";
     using P25 = Player<dv::P25Voice, dv::P25State>;
     using M17 = Player<dv::M17Voice, dv::M17State>;
+    using Nxdn = Player<dv::NxdnVoice, dv::NxdnState>;
     const char* const key_file = argc > 3 ? argv[3] : nullptr;
     if (mode == "play" && what == "p25") return play<P25, dv::P25LinearRx<P25>>(key_file);
     if (mode == "play" && what == "m17") return play<M17, dv::M17Rx<M17>>(nullptr);
+    if (mode == "play" && what == "nxdn") return play<Nxdn, dv::NxdnRx<Nxdn>>(nullptr, argc > 3 ? atoi(argv[3]) : 0);
+    if (mode == "nxdn") return send_nxdn(what);
     if (mode == "m17" && argc == 3) return send_m17(what);
     if (mode == "tsdu") return make_tsdu(strtoul(what.c_str(), nullptr, 16));
     if (mode == "trunk" && argc >= 3) return trunk(argc, argv);
