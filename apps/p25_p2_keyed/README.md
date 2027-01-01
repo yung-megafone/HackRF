@@ -1,3 +1,6 @@
+> **P25 apps for PortaPack Mayhem**<br>
+> **TEST VERSION 2 // RECEIVE ONLY**
+
 # P25 P2 Keyed
 
 Follows the **Phase 2 (TDMA) calls** of a P25 trunked system: clear ones, and encrypted ones that you have the key of. Receive only.
@@ -13,6 +16,13 @@ There are three trunking apps, as one with everything does not fit in the memory
 | [P25 Trunk](../p25_trunk/README.md) | Clear, and with your keys | No |
 | [P25 Trunk 2](../p25_trunk2/README.md) | Clear | Clear |
 | **P25 P2 Keyed** | No | Clear, and with your keys |
+
+<table>
+<tr>
+<td align="center"><img src="img/waiting.png" width="240" alt="P25 P2 Keyed on a control channel, waiting for a call"><br>On the control channel</td>
+<td align="center"><img src="img/call.png" width="240" alt="P25 P2 Keyed playing a call"><br>An encrypted call, played with your key</td>
+</tr>
+</table>
 
 It works and looks like [P25 Trunk](../p25_trunk/README.md): enter a control channel or search for one, then calls play by themselves.
 **Hold** and **Skip** are the same too. The control channel itself has to be Phase 1, as it usually is.
@@ -43,5 +53,3 @@ Not followed: private (radio to radio) calls, calls announced only in multi-bloc
 
 The speech codec of Phase 2 is AMBE+2, a technology of Digital Voice Systems, Inc.; the decoder is our own, with tables from mbelib.
 What the [legal notes](../../docs/p25/LEGAL.md) say about IMBE and about keys goes for this app too.
-
-It is not in the releases: build it with `tools/build.sh`, as described in the [main README](../../README.md#build).

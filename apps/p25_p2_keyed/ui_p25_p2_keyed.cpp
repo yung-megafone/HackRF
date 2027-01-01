@@ -125,10 +125,11 @@ P25P2KeyedView::P25P2KeyedView(NavigationView& nav)
     audio::set_rate(audio::Rate::Hz_48000);
     audio::output::start();
     show_status();
+    console.writeln(std::string{"P25 P2 Keyed, "} + dv::kP25Release);
     if (keys_.wrong_line())
         console.writeln("DVKEYS.TXT: error in line " + to_string_dec_uint(keys_.wrong_line()));
     else
-        console.writeln("Phase 2 only. Keys: " + to_string_dec_uint(keys_.count()));
+        console.writeln("Keys: " + to_string_dec_uint(keys_.count()));
 }
 
 P25P2KeyedView::~P25P2KeyedView() {

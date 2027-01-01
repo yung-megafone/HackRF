@@ -1,5 +1,5 @@
 > **P25 apps for PortaPack Mayhem**<br>
-> **TEST VERSION 1 // RECEIVE ONLY**
+> **TEST VERSION 2 // RECEIVE ONLY**
 
 # P25 Trunk
 
@@ -53,7 +53,7 @@ stops working, try another from its list.
 ## Your own keys
 
 > [!IMPORTANT]
-> Newer than test version 1: there P25 Trunk leaves out all encrypted calls. Not yet confirmed on the air.
+> New in test version 2, and not yet confirmed on the air.
 
 The keys come from the same file as those of P25 Voice, **`DVKEYS.TXT`**: see [how to write it](../p25_voice/README.md#your-own-keys), and for
 whose radios it is meant. When the app starts, it says how many keys it read.

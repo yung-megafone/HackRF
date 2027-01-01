@@ -1,5 +1,5 @@
 > **P25 apps for PortaPack Mayhem**<br>
-> **TEST VERSION 1 // RECEIVE ONLY**
+> **TEST VERSION 2 // RECEIVE ONLY**
 
 # P25 Voice
 

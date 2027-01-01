@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package P25 Voice and P25 Trunk for testers who run the official Mayhem v3.0.0.
+"""Package the P25 apps for testers who run the official Mayhem v3.0.0.
 
   release/build.py            makes release/out/p25-test-N.zip
 
@@ -24,8 +24,9 @@ REPO = HERE.parent
 WORK, OUT = HERE / "build", HERE / "out"
 VERSION, COMMIT = "v3.0.0", "93e59c888f745a93899343cf7fc4784e124113f3"
 BUILD_TIME = "1798045426"  # the official build's, which the firmware contains
-APPS = ["p25_voice", "p25_trunk"]
-START = [f"apps/{a}/{f}.cpp" for a in APPS for f in ("main", f"ui_{a}")] + ["baseband/proc_p25_voice.cpp"]
+APPS = ["p25_voice", "p25_trunk", "p25_trunk2", "p25_p2_keyed"]
+IMAGES = ["p25_voice", "p25_trunk2", "p25_p2_keyed"]  # for the radio processor; P25 Trunk has that of P25 Voice
+START = [f"apps/{a}/{f}.cpp" for a in APPS for f in ("main", f"ui_{a}")] + [f"baseband/proc_{i}.cpp" for i in IMAGES]
 
 
 def run(*args, **kw):
@@ -53,9 +54,14 @@ def make_source(stage):
             sys.exit(f"{file} names code that must not be passed on")
         (stage / file).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPO / file, stage / file)
-    (stage / "baseband/targets.cmake").write_text(
-        'set(mode_flags_before "${MODE_FLAGS}")\nset(MODE_FLAGS "-Os")\nset(MODE_CPPSRC\n\tproc_p25_voice.cpp\n)\n'
-        'DeclareTargets(PP2V p25_voice)\nset(MODE_FLAGS "${mode_flags_before}")\n')
+    # Without the images of our other apps.
+    targets = (REPO / "baseband/targets.cmake").read_text()
+    for block, image in re.findall(r"(set\(MODE_CPPSRC\n[^)]*\)\nDeclareTargets\(\w+ (\w+)[^)]*\)\n)", targets):
+        if image not in IMAGES:
+            targets = re.sub(rf"target_\w+\(baseband_{image}\.elf [^)]*\)\n", "", targets.replace(block, ""))
+    if set(re.findall(r"DeclareTargets\(\w+ (\w+)", targets)) != set(IMAGES):
+        sys.exit("baseband/targets.cmake has changed")
+    (stage / "baseband/targets.cmake").write_text(targets)
     (stage / "tools").mkdir()
     shutil.copyfile(REPO / "tools/overlay.py", stage / "tools/overlay.py")
     shutil.copyfile(HERE / "BUILDING.txt", stage / "BUILDING.txt")

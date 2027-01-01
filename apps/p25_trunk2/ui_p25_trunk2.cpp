@@ -118,7 +118,7 @@ P25Trunk2View::P25Trunk2View(NavigationView& nav)
     audio::set_rate(audio::Rate::Hz_48000);
     audio::output::start();
     show_status();
-    console.writeln("P25 Trunk 2: Phase 1 and 2");
+    console.writeln(std::string{"P25 Trunk 2, "} + dv::kP25Release);
 }
 
 P25Trunk2View::~P25Trunk2View() {

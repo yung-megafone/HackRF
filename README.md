@@ -2,7 +2,7 @@
 
 Custom [Mayhem](https://github.com/portapack-mayhem/mayhem-firmware) apps and offline signal tooling for a HackRF One with a PortaPack H2. Everything here builds and tests without the device.
 
-**Want to hear P25 on your PortaPack?** Get the two P25 apps for Mayhem v3.0.0 from [Releases](https://github.com/yung-megafone/HackRF/releases) and read [the guide](docs/p25/README.md). They are experimental.
+**Want to hear P25 on your PortaPack?** Get the four P25 apps for Mayhem v3.0.0 from [Releases](https://github.com/yung-megafone/HackRF/releases) and read [the guide](docs/p25/README.md). They are experimental.
 
 ![Bench Meter running on Linux](docs/img/bench-meter-pc.png)
 

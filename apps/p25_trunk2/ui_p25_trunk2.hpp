@@ -19,6 +19,7 @@
 
 #include "dv_text.hpp"
 #include "p25_message.hpp"
+#include "p25_release.hpp"
 #include "p25_trunk.hpp"
 
 namespace ui::external_app::p25_trunk2 {

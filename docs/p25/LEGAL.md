@@ -1,5 +1,5 @@
 > **P25 apps for PortaPack Mayhem**<br>
-> **TEST VERSION 1 // RECEIVE ONLY**
+> **TEST VERSION 2 // RECEIVE ONLY**
 
 # Legal notes (US)
 
@@ -21,7 +21,7 @@ recordings sent with a test report.
 
 ## 2. Keys
 
-P25 Voice, P25 Trunk and P25 P2 Keyed decrypt calls only with a key that you enter. **It cannot find, guess or extract one.** Use it with your own
+P25 Voice, P25 Trunk and P25 P2 Keyed decrypt calls only with a key that you enter. **They cannot find, guess or extract one.** Use them with your own
 radios, or with a system whose operator gave you the key for that purpose.
 
 ## 3. Transmitting
@@ -31,7 +31,7 @@ it.
 
 ## 4. Export of encryption software
 
-P25 Voice contains encryption code (AES and RC4), and its source. Such software can be subject to US export rules (the
+P25 Voice, P25 Trunk and P25 P2 Keyed contain encryption code (AES and RC4), and come with its source. Such software can be subject to US export rules (the
 Export Administration Regulations). The author makes **no claim** about how they apply to you. Before you pass it on
 or take it abroad, check the rules or ask an attorney.
 
@@ -40,6 +40,8 @@ or take it abroad, check the rules or ask an attorney.
 P25 Phase 1 voice uses the IMBE codec by Digital Voice Systems, Inc. The decoder here was written from the published
 standard, with tables from the open-source mbelib. mbelib's authors point out that patents may cover such a
 decoder; whether any apply where you are is for you to check.
+
+Phase 2 voice uses AMBE+2, also by Digital Voice Systems, Inc. That decoder too is our own, with tables from mbelib, and the same goes for it.
 
 ## 6. No warranty
 

@@ -7,7 +7,7 @@
 #define __P25_RELEASE_H__
 
 namespace dv {
-static constexpr const char* kP25Release = "test 1";
+static constexpr const char* kP25Release = "test 2";
 }
 
 #endif

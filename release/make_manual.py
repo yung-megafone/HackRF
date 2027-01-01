@@ -30,6 +30,8 @@ BOOK = [
     ("Start", "docs/p25/GETTING_STARTED.md", None),
     ("The apps", "apps/p25_voice/README.md", None),
     ("The apps", "apps/p25_trunk/README.md", None),
+    ("The apps", "apps/p25_trunk2/README.md", None),
+    ("The apps", "apps/p25_p2_keyed/README.md", None),
     ("Testing and legal", "docs/p25/TESTING.md", None),
     ("Testing and legal", "docs/p25/LEGAL.md", None),
 ]
@@ -37,9 +39,10 @@ BOOK = [
 # For a new edition put its version first here. The PDF is named after it.
 SPEC = {
     "chapters": BOOK,
-    "title": "P25 Voice and P25 Trunk",
-    "subtitle": "P25 Phase 1 receivers for the HackRF One with PortaPack, Mayhem v3.0.0",
+    "title": "P25 apps",
+    "subtitle": "P25 Phase 1 and Phase 2 receivers for the HackRF One with PortaPack, Mayhem v3.0.0",
     "history": [
+        ("1.1", "1 January 2027", "Test version 2: P25 Trunk 2, P25 P2 Keyed, and keys in P25 Trunk"),
         ("1.0", "1 January 2027", "First edition, for test version 1"),
     ],
 }
@@ -292,7 +295,7 @@ def build_html(spec, dark=False):
   <div class="meta">
     <table>
       <tr><td>Edition</td><td>Version %s, built %s from the apps' documents</td></tr>
-      <tr><td>Apps</td><td>P25 Voice and P25 Trunk, test %s, for Mayhem v3.0.0</td></tr>
+      <tr><td>Apps</td><td>P25 Voice, P25 Trunk, P25 Trunk 2 and P25 P2 Keyed, test %s, for Mayhem v3.0.0</td></tr>
       <tr><td>Author</td><td>yung-megafone</td></tr>
       <tr><td>License</td><td>GPL-2.0-or-later, without any warranty</td></tr>
     </table>

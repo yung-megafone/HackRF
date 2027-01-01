@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The pictures in the apps' READMEs, from the PC preview (host-ui), with made-up calls.
 
-  release/screenshots.py     needs the previews (make -C host-ui APP=p25_voice, and p25_trunk) and the tests' Python packages
+  release/screenshots.py     needs the previews (make -C host-ui APP=p25_voice, and the other P25 apps) and the tests' Python packages
 """
 import os
 import struct
@@ -15,7 +15,7 @@ from PIL import Image
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tests"))
-from test_trunk import CONTROL, OTHER, SITE, VOICE, grant, plan  # noqa: E402
+from test_trunk import BASE, CONTROL, OTHER, SITE, VOICE, grant, plan  # noqa: E402
 
 GROUP, RADIO, NAC = 4660, 7654321, 0x293
 CONTROL_CHANNEL, TALK, ENDED = 2, 4, 5
@@ -63,6 +63,17 @@ def main():
     shot("p25_trunk", "call", *before, *first, *wait(300), frequency=CONTROL)
     for name, button in (("hold", 0), ("search", 2)):
         shot("p25_trunk", name, *(before + first if name == "hold" else wait(100)), f"touch {40 + 80 * button} 142", *wait(300), frequency=CONTROL)
+
+    # Phase 2: a channel plan for TDMA, and the numbers of the network.
+    network = bytes([0x3B, 0, 0, 0xBE, 0xE0, 0x03, 0xA2, 0x01, 0x07, 0x70])
+    tdma = plan(iden=1, opcode=0x33, low=3, base=VOICE - 200 * 12500, spacing=12500)
+    about = state(CONTROL_CHANNEL, blocks=[tdma, SITE, network])
+    message = grant(BASE, GROUP, RADIO)
+    message = message[:3] + (1 << 12 | 200 * 2 + 1).to_bytes(2, "big") + message[5:]
+    for app, how in (("p25_trunk2", {}), ("p25_p2_keyed", {"algorithm": 0x84, "key": 0x123})):
+        shot(app, "waiting", *wait(100), about, *wait(300), files=keys, frequency=CONTROL)
+        shot(app, "call", *wait(100), about, state(CONTROL_CHANNEL, blocks=[message]), *wait(100), state(TALK, GROUP, RADIO, True, errors=1, **how),
+             *wait(300), files=keys, frequency=CONTROL)
 
 
 if __name__ == "__main__":

@@ -1,9 +1,9 @@
 > **P25 apps for PortaPack Mayhem**<br>
-> **TEST VERSION 1 // RECEIVE ONLY**
+> **TEST VERSION 2 // RECEIVE ONLY**
 
 # Getting started: from the zip file to a first call
 
-This guide puts **P25 Voice** and **P25 Trunk** on your PortaPack and gets you to a first call. It assumes you have
+This guide puts the P25 apps on your PortaPack and gets you to a first call. It assumes you have
 used Mayhem before. It does not assume you know P25.
 
 ## Contents
@@ -25,7 +25,7 @@ used Mayhem before. It does not assume you know P25.
 - **An SD card** in the PortaPack.
 - **Mayhem v3.0.0**, the stable release.
 - **An antenna** for the band you want to hear.
-- **A P25 Phase 1 signal**: your own radios, a local repeater, or a trunked system you may listen to.
+- **A P25 signal**: your own radios, a local repeater, or a trunked system you may listen to.
 
 ## 2. Check your Mayhem version
 
@@ -39,32 +39,34 @@ If you have another version, install v3.0.0 first, including its SD card files:
 ## 3. Copy the apps
 
 1. Unpack the zip file on your computer.
-2. Copy `apps/p25_voice/p25_voice.ppma` and `apps/p25_trunk/p25_trunk.ppma` into the **`APPS`** folder of the SD card.
+2. Copy the `.ppma` file out of each folder in `apps` (`p25_voice`, `p25_trunk`, `p25_trunk2`, `p25_p2_keyed`), or of those you want, into the **`APPS`** folder of the SD card.
 3. Put the card back and **restart the PortaPack**.
-4. Open **Receive**. Both apps are in the list.
+4. Open **Receive**. The apps are in the list.
 
 ## 4. Which app
 
 | What you want to hear | App | Tune to |
 | --- | --- | --- |
 | Your own radios, a repeater, a conventional channel | P25 Voice | The channel |
-| A trunked system | P25 Trunk | Its **control channel** |
+| A trunked system with Phase 1 calls, also encrypted ones with your keys | P25 Trunk | Its **control channel** |
+| A trunked system that has Phase 2 calls, clear ones | P25 Trunk 2 | Its control channel |
+| Phase 2 calls that are encrypted, with your keys | P25 P2 Keyed | Its control channel |
 | One voice channel of a trunked system | P25 Voice | That voice channel |
 
 Databases such as [RadioReference](https://www.radioreference.com) list the systems in the US and Canada, with their
-control channels. The system has to be **Phase 1**. Some systems use Phase 2 for part of their calls: P25 Trunk then
-plays only the others.
+control channels. If you do not know the phase, start with P25 Trunk: when it shows `Not 4660: Phase 2`, the system
+has such calls, and P25 Trunk 2 plays them too.
 
 ## 5. Hear a first call
 
 **With P25 Voice:** enter the frequency and wait for someone to talk. The network access code (NAC) appears, then the
 talkgroup, the calling radio and **PLAYING**.
 
-**With P25 Trunk:** enter a control channel. Within a few seconds the line under the signal meter shows **NAC**,
+**With a trunking app:** enter a control channel. Within a few seconds the line under the signal meter shows **NAC**,
 **System** and **waiting**. From then on it goes to each call by itself. If you do not know the control channel, press
 **Search**: see [P25 Trunk](../../apps/p25_trunk/README.md#find-a-system).
 
-The volume is at the upper right of both apps.
+The volume is at the upper right of all the apps.
 
 ## 6. Set the gain
 
@@ -96,6 +98,7 @@ Updating Mayhem itself makes the apps disappear from the menu until there is a v
 | --- | --- |
 | The apps are not in the menu | Check that the firmware is exactly v3.0.0, the files are in `APPS`, and you restarted |
 | `Waiting for P25` and nothing else | Check the frequency; raise the gain; make sure the signal is P25 Phase 1 |
+| `Not 4660: Phase 2`, or `Phase 1` | That call needs [another of the apps](#4-which-app) |
 | `No control channel here` | The frequency is not a control channel, or too weak; try **Search** |
 | A call is shown, but `muted` | It is encrypted and you do not have its key |
 | `VOICE`, but no sound yet | The app is still waiting for the start of the speech; it takes up to a third of a second |
