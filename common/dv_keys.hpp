@@ -41,6 +41,7 @@ class Keys {
         if (!parse(line_, length_ == sizeof(line_) - 1) && !wrong_line_) wrong_line_ = line_number_;
         length_ = 0;
     }
+    bool has(const uint8_t algorithm, const uint16_t id) const { return find(algorithm, id); }
     int count() const { return count_; }            // of this app's system
     int wrong_line() const { return wrong_line_; }  // the first that could not be read, or 0
 

@@ -14,8 +14,9 @@
 namespace dv {
 
 /* Radio: void tune(uint32_t hz)
- * With kPhase2 the calls of Phase 2 are followed too, and it is void tune(uint32_t hz, uint8_t slot): 0 for Phase 1, else 1 or 2. */
-template <typename Radio, bool kPhase2 = false>
+ * With kPhase2 the calls of Phase 2 are followed too, and it is void tune(uint32_t hz, uint8_t slot): 0 for Phase 1, else 1 or 2.
+ * With kKeys encrypted calls are followed too: bool has_keys(), and bool has_key(uint8_t algorithm, uint16_t id). */
+template <typename Radio, bool kPhase2 = false, bool kKeys = false>
 class P25Trunk {
    public:
     enum Mode : uint8_t { Control, Following, Searching };
@@ -144,13 +145,26 @@ class P25Trunk {
         tune(control_);
     }
 
+    bool has_keys() const {
+        if constexpr (kKeys)
+            return radio_.has_keys();
+        else
+            return false;
+    }
+    bool has_key([[maybe_unused]] const P25State& s) const {
+        if constexpr (kKeys)
+            return radio_.has_key(s.algorithm, s.key_id);
+        else
+            return false;
+    }
+
     void on_call(const P25State& s) {
         if (s.activity == P25State::Control && s.blocks) return listen_to_control();  // the channel has another use now
         if (s.activity != P25State::Voice) return;
         since_ = now_;
         heard_ = true;
         if (s.ids_known) source_ = s.from;
-        if (s.encrypted && s.key_known) {
+        if (s.encrypted && s.key_known && !has_key(s)) {
             note(Encrypted, group_);
             block(group_, kEncryptedBlock);
             listen_to_control();
@@ -206,7 +220,7 @@ class P25Trunk {
         if (mode_ != Control || !group || channel == 0xFFFF || (hold_ && group != hold_)) return;
         for (const auto& b : blocked_)
             if (b.group == group && now_ - b.since < b.length) return;
-        if (service & 0x40) return note(Encrypted, group);
+        if (service & 0x40 && !has_keys()) return note(Encrypted, group);  // else the call says with which key
         const Plan& p = plans_[channel >> 12];
         if (!p.slots) return note(NoPlan, group);  // sent every few seconds
         const bool shared = p.slots > 1;

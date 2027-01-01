@@ -14,8 +14,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy import signal
 
-from signals import LAB, P25_SIGNALS, channel_iq, cli, discriminate, modulate
+from signals import LAB, P25_SIGNALS, SPEECH, best_likeness, channel_iq, cli, discriminate, modulate
 
 NAC = "293"
 CONTROL, VOICE, OTHER = 851_112_500, 853_812_500, 855_237_500
@@ -124,6 +125,56 @@ def test_encrypted_call_is_left_at_once_and_not_joined_again(tmp_path):
     assert not sound.any()
 
 
+RC4, AES = "P25 RC4 123 0123456789", "P25 AES 123 00112233445566778899AABBCCDDEEFF0123456789ABCDEFFEDCBA9876543210"
+
+
+def with_keys(tmp_path, *lines):
+    file = tmp_path / "DVKEYS.TXT"
+    file.write_text("\n".join(lines))
+    return f"keys={file}"
+
+
+def likeness(sound):
+    return best_likeness(signal.resample_poly(sound.astype(float), 1, 6), np.frombuffer(SPEECH, "<i2").astype(float))
+
+
+@pytest.mark.parametrize("kind", ["p25-rc4", "p25-aes"])
+def test_encrypted_call_with_its_key_is_played(tmp_path, kind):
+    """The grant says that it is encrypted, so without any keys it would not even be looked at."""
+    dibits = P25_SIGNALS[kind].tobytes()
+    message = grant(VOICE, 4660, 7654321, service=0x40)
+    sound, events, _ = follow(CONTROL, with_keys(tmp_path, RC4, AES), **{
+        f"_{CONTROL}": on_air(tmp_path, control(len(dibits) / 4800 + 4, (1, 1.2, message))),
+        f"_{VOICE}": on_air(tmp_path, dibits, start=1.2)})
+    assert tunes(events) == [(CONTROL, 0), (VOICE, 4660), (CONTROL, 0)], events
+    assert not [e for e in events if e[1] == "skipped"]
+    assert likeness(sound) > 0.85, likeness(sound)
+
+
+def test_encrypted_call_with_another_key_is_left(tmp_path):
+    message = grant(VOICE, 4660, 7654321, service=0x40)
+    other = RC4.replace("123 ", "124 ")
+    sound, events, _ = follow(CONTROL, with_keys(tmp_path, other), **{
+        f"_{CONTROL}": on_air(tmp_path, control(6, (1, 5, message))),
+        f"_{VOICE}": on_air(tmp_path, call("p25-rc4", 5))})
+    assert tunes(events) == [(CONTROL, 0), (VOICE, 4660), (CONTROL, 0)], events
+    assert [e[2:] for e in events if e[1] == "skipped"] == [(1, 4660)]
+    assert not sound.any()
+
+
+def test_one_encrypted_call_after_another(tmp_path):
+    """Each with a key of its own, and a clear one in between."""
+    first, second, third = (1, 1.2), (6, 6.2), (11, 11.2)
+    channels = {f"_{CONTROL}": on_air(tmp_path, control(15, (*first, grant(VOICE, 100, service=0x40)), (*second, grant(OTHER, 200)),
+                                                       (*third, grant(OTHER + 12500, 300, service=0x40)))),
+                f"_{VOICE}": on_air(tmp_path, call("p25-rc4", 2.7), start=1.2), f"_{OTHER}": on_air(tmp_path, call("clear", 2.7), start=6.2),
+                f"_{OTHER + 12500}": on_air(tmp_path, call("p25-aes", 2.7), start=11.2)}
+    sound, events, _ = follow(CONTROL, with_keys(tmp_path, RC4, AES), **channels)
+    assert [t for t in tunes(events) if t[1]] == [(VOICE, 100), (OTHER, 200), (OTHER + 12500, 300)], events
+    a, b, c = (signal.resample_poly(sound[round(at * 48000):round((at + 3.4) * 48000)].astype(float), 1, 6) for at in (1.2, 6.2, 11.2))
+    assert best_likeness(a, b) > 0.9 and best_likeness(c, b) > 0.9, (best_likeness(a, b), best_likeness(c, b))
+
+
 def test_hold_and_skip(tmp_path):
     channels = {
         f"_{CONTROL}": on_air(tmp_path, control(7, (1, 6, update(VOICE, 100)), (1, 6, update(OTHER, 200)))),
@@ -196,3 +247,19 @@ def test_screen(tmp_path):
     assert not green(panel(*playing, *wait(1700)))
     many = [c for _ in range(25) for c in (*playing, *wait(1700))]
     assert not green(panel(*many))  # the list scrolls
+
+
+@pytest.mark.skipif(not SCREEN.exists(), reason="screen not built: see README")
+def test_screen_with_keys(tmp_path):
+    """An encrypted call is followed if there are keys, and the key's type shown."""
+    def encrypted(key_id):
+        b = struct.pack("<IIHHhBB6?BB", 4660, 7654321, 0x293, key_id, 0, 4, 0xAA, True, True, False, True, True, True, 0, 0)
+        return "msg 113 " + b.ljust(68, b"\0").hex()
+
+    yellow = lambda p: ((p[16:32, :, 0] > 150) & (p[16:32, :, 1] > 150) & (p[16:32, :, 2] < 120)).any()
+    to_call = [*wait(100), state(2, blocks=[plan(), SITE, grant(VOICE, 4660, 7654321, service=0x40)]), *wait(100)]
+    panel = functools.partial(panel_of, SCREEN, tmp_path)
+    assert not yellow(panel(*to_call, encrypted(0x123), *wait(100)))
+    with_keys(tmp_path, RC4)
+    assert yellow(panel(*to_call, encrypted(0x123), *wait(100)))
+    assert not yellow(panel(*to_call, encrypted(0x124), *wait(100)))

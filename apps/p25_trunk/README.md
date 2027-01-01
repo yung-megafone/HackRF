@@ -3,10 +3,10 @@
 
 # P25 Trunk
 
-Follows the **clear calls of a P25 trunked system**. It listens to the control channel, goes to the channel of each
+Follows the **calls of a P25 trunked system**: clear ones, and encrypted ones that you have the key of. It listens to the control channel, goes to the channel of each
 call, plays it, and comes back.
 
-For a single channel, or to use your own keys, use [P25 Voice](../p25_voice/README.md). New here? Start with
+For a single channel, use [P25 Voice](../p25_voice/README.md). New here? Start with
 [Getting started](../../docs/p25/GETTING_STARTED.md).
 
 <table>
@@ -50,6 +50,18 @@ stops working, try another from its list.
 | **Hold** | Follows only the talkgroup shown. The button then says **Free**, which ends it |
 | **Skip** | Leaves the call, and its talkgroup alone for 5 minutes |
 
+## Your own keys
+
+> [!IMPORTANT]
+> Newer than test version 1: there P25 Trunk leaves out all encrypted calls. Not yet confirmed on the air.
+
+The keys come from the same file as those of P25 Voice, **`DVKEYS.TXT`**: see [how to write it](../p25_voice/README.md#your-own-keys), and for
+whose radios it is meant. When the app starts, it says how many keys it read.
+
+With at least one P25 key, the app also goes to calls announced as encrypted, as only the call itself tells which key it has. If that is
+not one of yours, it goes back at once and leaves the talkgroup alone for a minute. Meanwhile it can miss another call. If you do not
+want that, use a card without the file.
+
 ## The screen
 
 | On the screen | Meaning |
@@ -59,9 +71,10 @@ stops working, try another from its list.
 | `NAC 293  System 3A2  call` | On a call |
 | `Talkgroup`, `From` | The group called, and the radio talking |
 | `PLAYING` / `VOICE` / `ended` | You should hear it / no sound yet / the call is over |
+| `ADP`, `AES-128`, `AES-256` | The call is encrypted and you have its key |
 | `MHz  Err` | The call's frequency, and the share of voice bits that arrived wrong |
 | `Only talkgroup 4660` | Hold is on |
-| `Not 4660: encrypted` | This call was left out because it is encrypted |
+| `Not 4660: encrypted` | This call was left out because it is encrypted and you do not have its key |
 | `Not 4660: Phase 2` | This call was left out because it uses Phase 2 (TDMA) |
 | `Not 4660: no plan yet` | The system has not yet said which frequency the channel is on. This passes by itself |
 
@@ -72,7 +85,7 @@ Calls that were played are listed below: the time, the talkgroup, `<`, and the c
 - **One call at a time.** There is one receiver, so other calls are missed while one plays. Hold a talkgroup if you
   care about one in particular.
 - It goes back to the control channel 1.5 seconds after the last voice, so that an answer on the same channel is heard.
-- **Encrypted calls are left out**, also with a key. If only the call itself shows that it is encrypted, the app leaves
+- **Encrypted calls are left out** unless you have [their key](#your-own-keys). If only the call itself shows that it is encrypted, the app leaves
   that talkgroup for a minute.
 - Talkgroups patched together on Motorola systems are followed.
 

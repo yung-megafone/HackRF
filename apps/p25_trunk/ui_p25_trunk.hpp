@@ -1,5 +1,5 @@
 /*
- * P25 Trunk - follows the clear calls of a P25 trunked system from its control channel. Receive only.
+ * P25 Trunk - follows the calls of a P25 trunked system from its control channel: clear ones, and those with the user's keys. Receive only.
  * Copyright (C) 2026 yung-megafone
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -17,6 +17,7 @@
 #include "ui_rssi.hpp"
 #include "ui_widget.hpp"
 
+#include "dv_keys.hpp"
 #include "dv_text.hpp"
 #include "p25_message.hpp"
 #include "p25_release.hpp"
@@ -24,10 +25,16 @@
 
 namespace ui::external_app::p25_trunk {
 
+class P25TrunkView;
+using Keys = dv::Keys<P25TrunkView, false>;
+
 struct Radio {
+    const Keys& keys;
     void tune(uint32_t hz);
+    bool has_keys() const { return keys.count(); }
+    bool has_key(const uint8_t algorithm, const uint16_t id) const { return keys.has(algorithm, id); }
 };
-using Trunk = dv::P25Trunk<Radio>;
+using Trunk = dv::P25Trunk<Radio, false, true>;
 
 class CallPanel : public Widget {
    public:
@@ -55,7 +62,8 @@ class P25TrunkView : public View {
     RxRadioState radio_state_{};
     app_settings::SettingsManager settings_{"rx_p25_trunk", app_settings::Mode::RX};
 
-    Radio radio_{};
+    Keys keys_{};
+    Radio radio_{keys_};
     Trunk trunk_{radio_};
     dv::P25State state_{};  // of the call
     Trunk::Mode mode_{Trunk::Control};
@@ -63,6 +71,7 @@ class P25TrunkView : public View {
     uint32_t frames_{0};  // 60 a second
 
     void on_state(const dv::P25State& state);
+    void load_keys();
     void on_frame_sync();
     void after();
     void show_status();

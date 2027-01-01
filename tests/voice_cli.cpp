@@ -325,7 +325,7 @@ struct SystemParts {
     using S = System<false>;
     dv::P25Voice<S> voice;
     dv::P25LinearRx<S> receiver;
-    dv::P25Trunk<S> trunk;
+    dv::P25Trunk<S, false, true> trunk;
     dv::SpeechOut<> speech{};
     explicit SystemParts(S& s)
         : voice{s}, receiver{s}, trunk{s} {}
@@ -356,12 +356,23 @@ struct System : SystemParts<kPhase2> {
     void on_frame(const dv::Frame& f) { voice.feed(f); }
     void on_speech(const int16_t* x, const int n) { speech.write(x, n); }
     void on_state(const dv::P25State& s) {
+        if (!kPhase2) messages.emplace_back(samples, s);
         const bool playing = s.playing;
         if (trunk.on_state(s)) fprintf(stderr, "%u found %u\n", ms(), trunk.control());
         if (playing != playing_) fprintf(stderr, "%u %s %u %u\n", ms(), playing ? "playing" : "silent", s.to, s.from);
         playing_ = playing;
         if (trunk.skipped() != skipped_) fprintf(stderr, "%u skipped %d %u\n", ms(), trunk.skipped(), trunk.skipped_group());
         skipped_ = trunk.skipped();
+    }
+    dv::Keys<Pc, false> app{};
+    std::vector<std::pair<uint32_t, dv::P25State>> messages{};
+    bool has_keys() const { return app.count(); }
+    bool has_key(const uint8_t algorithm, const uint16_t id) const { return app.has(algorithm, id); }
+    void run_app() {
+        while (!kPhase2 && !messages.empty() && samples - messages[0].first >= kAppDelay) {
+            app.on_state(messages[0].second, stream);
+            messages.erase(messages.begin());
+        }
     }
     void tune(const uint32_t hz, const uint8_t slot) {
         const uint64_t seed = static_cast<uint64_t>(trunk.wacn()) << 24 | static_cast<uint64_t>(trunk.system()) << 12 | trunk.nac();
@@ -395,6 +406,7 @@ static int trunk(const int argc, char** argv) {
         if (name == "hold") s.trunk.hold(atoi(value.c_str()));
         else if (name == "skip") skip = atoi(value.c_str());
         else if (name == "search") search = true;
+        else if (name == "keys") read_keys(s.app, value.c_str());
         else {
             FILE* f = fopen(value.c_str(), "rb");
             if (!f) return 2;
@@ -417,6 +429,7 @@ static int trunk(const int argc, char** argv) {
         s.receiver.feed(re, im);
         if (s.samples % 32 == 31) {
             int16_t x[32];
+            s.run_app();
             s.speech.read(x, 32);
             fwrite(x, 2, 32, stdout);
         }

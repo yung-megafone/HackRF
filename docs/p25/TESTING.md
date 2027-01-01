@@ -63,7 +63,7 @@ These are not bugs, so there is no need to report them:
 
 - Phase 2 (TDMA), DES and transmitting are not supported.
 - P25 Trunk follows **one call at a time** and misses others meanwhile.
-- P25 Trunk does not play encrypted calls, also not with a key.
+- P25 Trunk of test version 1 does not play encrypted calls, also not with a key.
 - P25 Trunk does not follow private (radio to radio) calls.
 - When you tune into a running call, sound can take a third of a second to start.
 - The clock in the list of calls is the PortaPack's own. Set it in Mayhem's settings.

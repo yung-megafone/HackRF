@@ -1,5 +1,5 @@
 /*
- * P25 Trunk - follows the clear calls of a P25 trunked system from its control channel. Receive only.
+ * P25 Trunk - follows the calls of a P25 trunked system from its control channel: clear ones, and those with the user's keys. Receive only.
  * Copyright (C) 2026 yung-megafone
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -7,6 +7,7 @@
 
 #include "audio.hpp"
 #include "baseband_api.hpp"
+#include "file.hpp"
 #include "portapack.hpp"
 #include "portapack_shared_memory.hpp"
 #include "string_format.hpp"
@@ -18,6 +19,10 @@
 using namespace portapack;
 
 namespace ui::external_app::p25_trunk {
+
+static dv::KeyStream& key_stream() {
+    return *reinterpret_cast<dv::KeyStream*>(shared_memory.bb_data.data);
+}
 
 void Radio::tune(const uint32_t hz) {
     // Not through the frequency field, which goes on showing the control channel.
@@ -35,7 +40,8 @@ void CallPanel::paint(Painter& painter) {
 
     line(0, main, any ? "Talkgroup " + to_string_dec_uint(trunk_.group()) : "", playing ? theme->fg_green : &grey,
          !any ? "" : !live ? "ended" : playing ? "PLAYING" : "VOICE");
-    line(1, main, any && trunk_.source() ? "From      " + to_string_dec_uint(trunk_.source()) : "");
+    line(1, main, any && trunk_.source() ? "From      " + to_string_dec_uint(trunk_.source()) : "", theme->fg_yellow,
+         !live || !state_.key_known ? "" : state_.algorithm == Keys::P25Rc4 ? "ADP" : state_.algorithm == Keys::P25Aes128 ? "AES-128" : "AES-256");
     line(2, grey, live ? to_string_short_freq(trunk_.frequency()) + " MHz  Err " + to_string_dec_uint(state_.errors) + "%" : "");
     if (trunk_.held())
         line(3, *theme->fg_yellow, "Only talkgroup " + to_string_dec_uint(trunk_.held()));
@@ -49,7 +55,7 @@ void CallPanel::paint(Painter& painter) {
 P25TrunkView::P25TrunkView(NavigationView& nav)
     : nav_{nav} {
     // Not in the main firmware, so this starts the image that came with the app.
-    memset(shared_memory.bb_data.data, 0, sizeof(dv::KeyStream));  // no keys here
+    load_keys();
     baseband::run_image({'P', 'P', '2', 'V'});
 
     add_children({&field_frequency,
@@ -104,6 +110,10 @@ P25TrunkView::P25TrunkView(NavigationView& nav)
     audio::output::start();
     show_status();
     console.writeln(std::string{"P25 Trunk, "} + dv::kP25Release);
+    if (keys_.wrong_line())
+        console.writeln("DVKEYS.TXT: error in line " + to_string_dec_uint(keys_.wrong_line()));
+    else if (keys_.count())
+        console.writeln("Keys: " + to_string_dec_uint(keys_.count()));
 }
 
 P25TrunkView::~P25TrunkView() {
@@ -118,7 +128,21 @@ void P25TrunkView::focus() {
     field_frequency.focus();
 }
 
+void P25TrunkView::load_keys() {
+    memset(shared_memory.bb_data.data, 0, sizeof(dv::KeyStream));
+    File file;
+    if (file.open(u"/DVKEYS.TXT")) return;
+    char text[64];
+    while (true) {
+        const auto n = file.read(text, sizeof(text));
+        if (!n || !*n) break;
+        for (size_t i = 0; i < *n; i++) keys_.read(text[i]);
+    }
+    keys_.read('\n');
+}
+
 void P25TrunkView::on_state(const dv::P25State& state) {
+    keys_.on_state(state, key_stream());  // first: the radio waits for it
     const bool found = trunk_.on_state(state);
     if (trunk_.mode() == Trunk::Following && state.activity == dv::P25State::Voice) state_ = state;
     if (found) field_frequency.set_value(trunk_.control());  // starts there

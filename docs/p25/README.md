@@ -41,7 +41,7 @@ the SD card: nothing is flashed, and deleting the files removes them.
 | Simulcast systems | Yes | Yes |
 | Shows talkgroup and calling radio | Yes | Yes |
 | Follows trunked calls | No | Yes, one at a time |
-| Encrypted calls | With your own key: AES-256, AES-128, RC4 (ADP) | Left out |
+| Encrypted calls | With your own key: AES-256, AES-128, RC4 (ADP) | Left out in test version 1. The newest source can use your own keys |
 | Phase 2 (TDMA) | No | No |
 | DES | No | No |
 | Transmit | No | No |
