@@ -4,18 +4,22 @@
  *                                    KIND: 3200, 1600, late, late1600, text, relay, aes, data, packet, test, next
  *   voice_cli nxdn KIND              speech, 8 kHz, on stdin -> an NXDN transmission as dibits. KIND: nothing, late, des, unit,
  *                                    steal, next, wide, wide-late, wide-efr
+ *   voice_cli dmr KIND [KEYS]        speech -> a DMR transmission as dibits. KIND: clear, late, private, emb, two, next; with
+ *                                    the last fitting one of the keys in a file: rc4, aes, bp, -late without the header, -nokey
+ *                                    also without the key's name
  *   voice_cli tsdu NAC               lines of P25 control channel messages (TSBK, 20 hex digits each, up to 3) on stdin -> dibits
  *   voice_cli imbe                   P25 voice frames, 18 bytes each, on stdin -> speech, 8 kHz
  *   voice_cli ambe encode            speech, 8 kHz, on stdin -> AMBE+2 frames, 9 bytes each, on stdout
  *   voice_cli ambe decode            AMBE+2 frames -> speech. To stderr, per frame, how many bits were corrected
  *   voice_cli ambe pack|unpack       a frame's 49 bits, one per byte <-> the frame as sent
- *   voice_cli dmr PERCENT            DMR bursts with this many wrong bits through the receiver: for each field, how many in
+ *   voice_cli bursts PERCENT         DMR bursts with this many wrong bits through the receiver: for each field, how many in
  *                                    1000 came out right and how many wrong
  *   voice_cli codec2 3200|1600       Codec 2's bits on stdin -> speech, 8 kHz
- *   voice_cli play p25|m17|nxdn [KEYS or WIDTH]
+ *   voice_cli play p25|m17|nxdn|dmr [KEYS, WIDTH, or SLOT and KEYS]
  *                                    the channel's I/Q (P25) or discriminator samples on stdin -> the sound at 48 kHz on stdout, and the
- *                                    messages to the app on stderr, as host-ui "msg" commands. WIDTH for NXDN: 0 for 6.25 kHz, 1 for 12.5
- *   voice_cli keys KEYS              how many P25 keys were read, and the first wrong line
+ *                                    messages to the app on stderr, as host-ui "msg" commands. WIDTH for NXDN: 0 for 6.25 kHz, 1 for
+ *                                    12.5. SLOT for DMR: 1, 2, or 0 for either
+ *   voice_cli keys KEYS [dmr]        how many P25 or DMR keys were read, and the first wrong line
  *   voice_cli trunk CONTROL [HZ=FILE]... [hold=GROUP] [search] [skip=MS]
  *                                    a trunked system: the I/Q of each channel over the same time. What the
  *                                    follower does goes to stderr, the sound to stdout
@@ -33,6 +37,9 @@
 #include "ambe_encoder.hpp"
 #include "dmr_air.hpp"
 #include "dmr_burst.hpp"
+#include "dmr_call.hpp"
+#include "dmr_voice.hpp"
+#include "dv_fsk4_rx.hpp"
 #include "dv_keys.hpp"
 #include "dv_speech_out.hpp"
 #include "m17_call.hpp"
@@ -47,8 +54,8 @@
 #include "p25_voice.hpp"
 
 struct Pc;
-using Keys = dv::Keys<Pc, false>;
-static void read_keys(Keys& keys, const char* name) {
+template <bool kDmr>
+static void read_keys(dv::Keys<Pc, kDmr>& keys, const char* name) {
     FILE* f = name ? fopen(name, "rb") : nullptr;
     if (!f) return;
     for (int c; (c = fgetc(f)) != EOF;) keys.read(c);
@@ -63,8 +70,6 @@ static std::vector<int16_t> input() {
     return all;
 }
 
-static std::vector<uint8_t> out;  // dibits
-static void silence(const int dibits) { out.insert(out.end(), dibits, 0xFF); }
 
 static int send_m17(const std::string& how) {
     std::vector<uint8_t> bits, payload;
@@ -115,12 +120,11 @@ static int send_m17(const std::string& how) {
     return 0;
 }
 
-static std::vector<uint8_t> encode_ambe(const std::vector<int16_t>& speech) {
+static std::vector<uint8_t> encode_ambe(const std::vector<int16_t>& speech, const int together) {
     static dv::AmbeEncoder encoder;
     constexpr size_t kSize = dv::AmbeEncoder::kSamples;
     std::vector<uint8_t> frames;
-    // Whole NXDN frames of four
-    for (size_t at = 0; at < speech.size() + dv::AmbeEncoder::kDelay * kSize || frames.size() % 36; at += kSize) {
+    for (size_t at = 0; at < speech.size() + dv::AmbeEncoder::kDelay * kSize || frames.size() % (9 * together); at += kSize) {
         int16_t x[kSize] = {};
         for (size_t i = 0; i < kSize && at + i < speech.size(); i++) x[i] = speech[at + i];
         uint8_t f[9];
@@ -130,7 +134,7 @@ static std::vector<uint8_t> encode_ambe(const std::vector<int16_t>& speech) {
 }
 
 static int send_nxdn(const std::string& how) {
-    const auto speech = encode_ambe(input());
+    const auto speech = encode_ambe(input(), 4);
     const auto is = [&](const char* x) { return how.find(x) != std::string::npos; };
     nxdn::Call c{};
     c.from = 1234, c.to = 56789, c.call_type = 1;
@@ -158,18 +162,90 @@ static int send_nxdn(const std::string& how) {
     return 0;
 }
 
+static void encrypt_dmr(DmrCall& c, std::vector<uint8_t>& speech, const char* key_file) {
+    static dv::Keys<Pc, true> keys;
+    static dv::KeyStream stream;
+    read_keys(keys, key_file);
+    uint32_t mi = c.mi;
+    for (int n = 0; n < c.superframes; n++) {
+        dv::DmrState s;
+        s.activity = dv::DmrState::Voice, s.encrypted = true;
+        s.key_serial = n % 255 + 1;
+        if (c.algorithm != 1) {
+            s.key_known = true, s.algorithm = c.algorithm, s.key_id = c.key_id;
+            s.sync_kind = dv::DmrState::Header;
+            for (int i = 0; i < 4; i++) s.sync[i] = mi >> (24 - 8 * i);
+            mi = DmrCall::next_mi(mi, (c.algorithm & 7) == 1);
+        }
+        keys.on_state(s, stream);
+        const int part = s.key_serial & 1;
+        if (stream.tag[part] != s.key_serial) fprintf(stderr, "no key\n"), exit(1);
+        for (int i = 0; i < 18; i++) {
+            uint8_t bits[49], *frame = &speech[(n * 18 + i) * 9];
+            dv::AmbeFrame::unpack(frame, bits);
+            for (int b = 0; b < 49; b++) bits[b] ^= stream.bytes[part * 126 + i * 7 + b / 8] >> (7 - b % 8) & 1;
+            dv::AmbeFrame::pack(bits, frame);
+        }
+    }
+}
+
+// Encrypted with the last key in the file that fits.
+static int send_dmr(const std::string& how, const char* key_file) {
+    auto speech = encode_ambe(input(), 18);
+    const int superframes = speech.size() / (18 * 9);
+    dmr::Burst b, e;
+    silence(300);
+    if (how == "two") {  // a repeater: slot 1 talks half as long as slot 2, which begins later
+        const DmrCall one{7, 3100, 3151234, dmr::kGroup, 0, true, false, superframes / 2, dmr::kBaseData, dmr::kBaseVoice, &speech};
+        const DmrCall two{7, 2001, 1002, dmr::kUnit, 0, true, false, superframes, dmr::kBaseData, dmr::kBaseVoice, &speech};
+        for (int n = 0;; n++) {
+            const bool x = one.burst(n, b), y = n >= 4 && two.burst(n - 4, e);
+            if (!x && !y) break;
+            if (!x) b = idle_burst(7);
+            if (!y) e = idle_burst(7);
+            put_cach(0), put_burst(b);
+            put_cach(1), put_burst(e);
+        }
+    } else {
+        DmrCall c{1, 99, 1234567, dmr::kGroup, 0, how != "late", false, superframes, dmr::kMobileData, dmr::kMobileVoice, &speech};
+        if (how == "private") c.options = 0x40, c.privacy = true;
+        if (key_file) {
+            const auto is = [&](const char* x) { return how.find(x) != std::string::npos; };
+            c.algorithm = is("bp") ? 1 : is("rc4") ? 0x21 : 0x25;
+            c.options = 0x40, c.fid = 0x10, c.mi = 0x5A17C3E9;
+            c.header = !is("late");
+            c.privacy = c.header && !is("bp");
+            c.late_entry = !is("bp"), c.names_key = !is("nokey");
+            encrypt_dmr(c, speech, key_file);
+        }
+        if (how == "emb") c.header = false, c.privacy_bit = true;  // only the bursts say it
+        for (int n = 0; c.burst(n, b); n++) {
+            if (how == "next" && n == superframes * 6 + 1) break;  // no terminator
+            put_burst(b), silence(156);
+        }
+        if (how == "next") {  // another radio after a second, with its header
+            silence(4800);
+            c.from = 7654321;
+            for (int n = 0; c.burst(n, b); n++) put_burst(b), silence(156);
+        }
+    }
+    silence(2400);
+    fwrite(out.data(), 1, out.size(), stdout);
+    return 0;
+}
+
 // The app's part: gets a message after this time, as it has to draw the screen too.
 static constexpr uint32_t kAppDelay = 48 * 25;
 
-template <template <typename> class Voice, typename State>
+template <template <typename> class Voice, typename State, bool kDmr = false>
 struct Player {
     dv::KeyStream stream{};
-    Keys app{};
+    dv::Keys<Pc, kDmr> app{};
     std::vector<std::pair<uint32_t, State>> messages{};
     const dv::KeyStream& keys() const { return stream; }
     void run_app() {
         while (!messages.empty() && samples - messages[0].first >= kAppDelay) {
-            if constexpr (std::is_same_v<State, dv::P25State>) app.on_state(messages[0].second, stream);
+            if constexpr (std::is_same_v<State, dv::P25State> || kDmr) app.on_state(messages[0].second, stream);
             messages.erase(messages.begin());
         }
     }
@@ -188,11 +264,12 @@ struct Player {
 };
 
 template <typename Player, typename Receiver>
-static int play(const char* key_file, const int width = 0) {
+static int play(const char* key_file, const int choice = 0) {
     static Player player;
     read_keys(player.app, key_file);
     static Receiver receiver{player};
-    if constexpr (requires { receiver.select(Receiver::k6k25); }) receiver.select(static_cast<typename Receiver::Width>(width));
+    if constexpr (requires { receiver.select(Receiver::k6k25); }) receiver.select(static_cast<typename Receiver::Width>(choice));
+    player.voice.select(choice);
     const auto all = input();
     constexpr bool iq = requires { receiver.feed(0, 0); };
     constexpr size_t buffer = iq ? 64 : 32;
@@ -307,7 +384,7 @@ static int ambe(const std::string& what) {
     int16_t x[kSamples];
     uint8_t f[9], bits[Frame::kBits];
     if (what == "encode") {
-        const auto frames = encode_ambe(input());
+        const auto frames = encode_ambe(input(), 4);
         fwrite(frames.data(), 1, frames.size(), stdout);
         return 0;
     }
@@ -422,6 +499,9 @@ int main(int argc, char** argv) {
     using M17 = Player<dv::M17Voice, dv::M17State>;
     using Nxdn = Player<dv::NxdnVoice, dv::NxdnState>;
     const char* const key_file = argc > 3 ? argv[3] : nullptr;
+    using Dmr = Player<dv::DmrVoice, dv::DmrState, true>;
+    if (mode == "play" && what == "dmr")
+        return play<Dmr, dv::Fsk4Rx<Dmr, true, false>>(argc > 4 ? argv[4] : nullptr, argc > 3 ? atoi(argv[3]) : 0);
     if (mode == "play" && what == "p25") return play<P25, dv::P25LinearRx<P25>>(key_file);
     if (mode == "play" && what == "m17") return play<M17, dv::M17Rx<M17>>(nullptr);
     if (mode == "play" && what == "nxdn") return play<Nxdn, dv::NxdnRx<Nxdn>>(nullptr, argc > 3 ? atoi(argv[3]) : 0);
@@ -430,7 +510,8 @@ int main(int argc, char** argv) {
     if (mode == "tsdu") return make_tsdu(strtoul(what.c_str(), nullptr, 16));
     if (mode == "trunk" && argc >= 3) return trunk(argc, argv);
     if (mode == "ambe") return ambe(what);
-    if (mode == "dmr" && argc == 3) return dmr_bursts(atof(argv[2]));
+    if (mode == "dmr" && argc >= 3) return send_dmr(what, key_file);
+    if (mode == "bursts" && argc == 3) return dmr_bursts(atof(argv[2]));
     if (mode == "imbe") {
         static dv::ImbeDecoder decoder;
         uint8_t f[18], bits[88];
@@ -454,10 +535,13 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    if (mode == "keys" && argc == 3) {
-        Keys keys;
-        read_keys(keys, argv[2]);
-        printf("%d %d\n", keys.count(), keys.wrong_line());
+    if (mode == "keys" && argc >= 3) {
+        const auto count = [&](auto keys) {
+            read_keys(keys, argv[2]);
+            printf("%d %d\n", keys.count(), keys.wrong_line());
+        };
+        if (argc > 3) count(dv::Keys<Pc, true>{});
+        else count(dv::Keys<Pc, false>{});
         return 0;
     }
     fprintf(stderr, "see the top of voice_cli.cpp\n");
