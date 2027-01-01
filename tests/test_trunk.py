@@ -3,6 +3,7 @@
 Copyright (C) 2026 yung-megafone
 SPDX-License-Identifier: GPL-2.0-or-later
 """
+import functools
 import os
 import re
 import shutil
@@ -64,8 +65,8 @@ def on_air(tmp_path, dibits, start=0.0, snr_db=25, seconds=None):
     return file
 
 
-def follow(control_hz, *options, **channels):
-    done = cli("trunk", str(control_hz), *options, *(f"{k[1:]}={v}" for k, v in channels.items()))
+def follow(control_hz, *options, mode="trunk", **channels):
+    done = cli(mode, str(control_hz), *options, *(f"{k[1:]}={v}" for k, v in channels.items()))
     events = [line.split() for line in done.stderr.decode().splitlines()]
     return np.frombuffer(done.stdout, "<i2"), [(int(e[0]), e[1], *map(int, e[2:])) for e in events if e[0] != "end"], events[-1]
 
@@ -171,17 +172,21 @@ def state(activity, to=0, source=0, playing=False, blocks=()):
     return "msg 113 " + (b + b"".join(blocks).ljust(30, b"\0")).ljust(68, b"\0").hex()
 
 
+def panel_of(screen, folder, *commands):
+    out = subprocess.run([screen, folder], input="\n".join([*commands, "shot -", ""]).encode(), capture_output=True, check=True).stdout
+    return np.frombuffer(out[-240 * 320 * 3:], np.uint8).reshape(320, 240, 3).astype(int)[56:120]
+
+
+def wait(ms):
+    return ["msg 3 00"] * (ms * 60 // 1000)
+
+
 @pytest.mark.skipif(not SCREEN.exists(), reason="screen not built: see README")
 def test_screen(tmp_path):
-    def panel(*commands):
-        out = subprocess.run([SCREEN, tmp_path], input="\n".join([*commands, "shot -", ""]).encode(), capture_output=True, check=True).stdout
-        return np.frombuffer(out[-240 * 320 * 3:], np.uint8).reshape(320, 240, 3).astype(int)[56:120]
+    panel = functools.partial(panel_of, SCREEN, tmp_path)
 
     def green(p):
         return ((p[..., 1] > p[..., 0] + 60) & (p[..., 1] > p[..., 2] + 60)).any()
-
-    def wait(ms):
-        return ["msg 3 00"] * (ms * 60 // 1000)
 
     to_call = [*wait(100), state(2, blocks=[plan(), SITE, grant(VOICE, 4660, 7654321)]), *wait(100)]
     playing = [*to_call, state(4, 4660, 7654321, True)]

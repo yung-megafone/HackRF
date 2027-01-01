@@ -42,8 +42,10 @@ class AmbeModel : protected MbeSpeech, protected AmbeTables {
 
         // The shape: 8 values, two for each block of harmonics, and up to 4 more for each.
         float g[8] = {0}, r[8];
-        for (int i = 0; i < 3; i++) g[1 + i] = kPrba24[b[3]][i] * kUnit;
-        for (int i = 0; i < 4; i++) g[4 + i] = kPrba58[b[4]][i] * kUnit;
+        int shape[7];
+        kAmbePacked.read24(b[3], shape);
+        kAmbePacked.read58(b[4], shape + 3);
+        for (int i = 0; i < 7; i++) g[1 + i] = shape[i] * kUnit;
         inverse_dct(g, r, 8);
         float change[kMax + 2], mean = 0;
         int length[4], l = 1;

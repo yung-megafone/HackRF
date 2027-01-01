@@ -13,6 +13,8 @@
 
 namespace dv {
 
+// kStartMs: how long the sound waits for more speech to come, so that it does not run out between two lumps.
+template <int kStartMs = 40>
 class SpeechOut {
    public:
     static constexpr int kUp = 6;  // 8 kHz to 48 kHz
@@ -71,7 +73,7 @@ class SpeechOut {
    private:
     static constexpr uint32_t kSize = 4096;  // half a second
     static constexpr int kTaps = 12;
-    static constexpr int kDelay = 48000 * 40 / 1000;
+    static constexpr int kDelay = 48000 * kStartMs / 1000;
 
     static constexpr float kLoud = 20000;   // where peaks end up
     static constexpr float kMaxGain = 16;   // 24 dB

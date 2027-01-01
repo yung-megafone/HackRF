@@ -13,8 +13,9 @@
 
 namespace dv {
 
-// Radio: void tune(uint32_t hz)
-template <typename Radio>
+/* Radio: void tune(uint32_t hz)
+ * With kPhase2 the calls of Phase 2 are followed too, and it is void tune(uint32_t hz, uint8_t slot): 0 for Phase 1, else 1 or 2. */
+template <typename Radio, bool kPhase2 = false>
 class P25Trunk {
    public:
     enum Mode : uint8_t { Control, Following, Searching };
@@ -29,6 +30,7 @@ class P25Trunk {
         for (auto& p : plans_) p = {};
         for (auto& b : blocked_) b = {};
         nac_ = system_ = 0;
+        wacn_ = 0;
         heard_control_ = false;
         listen_to_control();
     }
@@ -103,6 +105,7 @@ class P25Trunk {
     uint16_t held() const { return hold_; }
     uint16_t nac() const { return nac_; }
     uint16_t system() const { return system_; }
+    uint32_t wacn() const { return wacn_; }  // kPhase2: the network, of which the system is a part. 0: not known
 
    private:
     static constexpr uint32_t kSettle = 50;         // ms from tuning to the first message from there
@@ -128,10 +131,13 @@ class P25Trunk {
     static bool in(const uint32_t f, const uint32_t low, const uint32_t high) { return f >= low && f < high; }
     static uint16_t u16(const uint8_t* b) { return b[0] << 8 | b[1]; }
 
-    void tune(const uint32_t hz) {
+    void tune(const uint32_t hz, [[maybe_unused]] const uint8_t slot = 0) {
         frequency_ = hz;
         tuned_ = since_ = now_;
-        radio_.tune(hz);
+        if constexpr (kPhase2)
+            radio_.tune(hz, slot);
+        else
+            radio_.tune(hz);
     }
     void listen_to_control() {
         mode_ = Control;
@@ -186,6 +192,12 @@ class P25Trunk {
             case 0x3A:  // this site
                 system_ = u16(b + 3) & 0xFFF;
                 break;
+            case 0x3B:  // this network
+                if constexpr (kPhase2) {
+                    wacn_ = static_cast<uint32_t>(u16(b + 3)) << 4 | b[5] >> 4;
+                    system_ = u16(b + 5) & 0xFFF;
+                }
+                break;
         }
     }
     static uint32_t source(const uint8_t* b) { return static_cast<uint32_t>(b[7]) << 16 | u16(b + 8); }
@@ -197,13 +209,21 @@ class P25Trunk {
         if (service & 0x40) return note(Encrypted, group);
         const Plan& p = plans_[channel >> 12];
         if (!p.slots) return note(NoPlan, group);  // sent every few seconds
-        if (p.slots > 1) return note(Phase2, group);
+        const bool shared = p.slots > 1;
+        if (shared && (!kPhase2 || p.slots != 2)) return note(Phase2, group);
+        // The scrambler of Phase 2 starts from the numbers of network and system.
+        if (shared && !wacn_) return note(NoPlan, group);
         note(Nothing, 0);
         group_ = group;
         source_ = from;
         heard_ = false;
         mode_ = Following;
-        tune(p.base + (channel & 0xFFF) * p.spacing);
+        const uint16_t number = channel & 0xFFF;
+        // Two calls share a frequency there, so its channel numbers count both.
+        if (kPhase2 && shared)
+            tune(p.base + (number >> 1) * p.spacing, 1 + (number & 1));
+        else
+            tune(p.base + number * p.spacing);
     }
 
     void note(const Skipped why, const uint16_t group) {
@@ -234,6 +254,7 @@ class P25Trunk {
     uint16_t hold_{0};
     uint16_t nac_{0};
     uint16_t system_{0};
+    uint32_t wacn_{0};
     uint32_t source_{0};
     uint32_t control_{0};
     uint32_t frequency_{0};

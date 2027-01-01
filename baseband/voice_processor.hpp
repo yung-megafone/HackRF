@@ -36,7 +36,7 @@ static uint8_t app_choice() { return from_app().choice; }
 /* Speech decoding takes longer than the time between two buffers of samples, so it has its own
  * thread, which the receiver interrupts.
  * Voice<Sink> is dv::P25Voice, DmrVoice or NxdnVoice, StateMessage how its state goes to the app. */
-template <template <typename> class Voice, typename StateMessage, typename Frame = dv::Frame>
+template <template <typename> class Voice, typename StateMessage, typename Frame = dv::Frame, int kStartMs = 40>
 class SpeechThread {
    public:
     SpeechThread() {
@@ -98,7 +98,7 @@ class SpeechThread {
     }
 
     Voice<SpeechThread> voice_{*this};
-    dv::SpeechOut speech_{};
+    dv::SpeechOut<kStartMs> speech_{};
     std::array<Entry, kQueue> queue_{};
     std::atomic<uint32_t> queued_{0}, taken_{0};
     Thread* thread_{nullptr};

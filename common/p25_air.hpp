@@ -30,9 +30,11 @@ class Gf64 {
         }
     }
 
-    // Corrects `word` in place. Returns how many symbols were wrong, or -1 and leaves it as it was.
-    int correct(uint8_t* word, const int n, const int parity) const {
-        static constexpr int kMax = 23;
+    /* Corrects `word` in place. Returns how many symbols were wrong, or -1 and leaves it as it was.
+     * With kMissing, for up to 28 check symbols: the last `missing` ones were not sent. Those count as wrong. */
+    template <bool kMissing = false>
+    int correct(uint8_t* word, const int n, const int parity, const int missing = 0) const {
+        static constexpr int kMax = kMissing ? 28 : 23;
         uint8_t syndrome[kMax]{}, locator[kMax + 1]{1}, before[kMax + 1]{1};
         bool clean = true;
         for (int i = 0; i < parity; i++) {
@@ -46,7 +48,12 @@ class Gf64 {
         // Berlekamp-Massey: the shortest recursion that makes the syndromes.
         int errors = 0, shift = 1;
         uint8_t last = 1;
-        for (int i = 0; i < parity; i++) {
+        if constexpr (kMissing) {  // the places known to be wrong, to begin with
+            for (; errors < missing; errors++)
+                for (int k = errors + 1; k > 0; k--) locator[k] ^= times(locator[k - 1], errors);
+            memcpy(before, locator, sizeof(before));
+        }
+        for (int i = errors; i < parity; i++) {
             uint8_t d = syndrome[i];
             for (int k = 1; k <= errors; k++) d ^= multiply(locator[k], syndrome[i - k]);
             if (!d) {
@@ -57,8 +64,8 @@ class Gf64 {
             memcpy(old, locator, sizeof(old));
             const uint8_t scale = divide(d, last);
             for (int k = 0; k + shift <= parity; k++) locator[k + shift] ^= multiply(scale, before[k]);
-            if (2 * errors <= i) {
-                errors = i + 1 - errors;
+            if (2 * errors <= i + (kMissing ? missing : 0)) {
+                errors = i + 1 - errors + (kMissing ? missing : 0);
                 memcpy(before, old, sizeof(before));
                 last = d;
                 shift = 1;
@@ -66,7 +73,7 @@ class Gf64 {
                 shift++;
             }
         }
-        if (2 * errors > parity) return -1;
+        if (2 * errors > parity + (kMissing ? missing : 0)) return -1;
 
         uint8_t evaluator[kMax]{};
         for (int i = 0; i < errors; i++)
@@ -120,7 +127,9 @@ struct P25Unit {
     uint8_t block[3][10]{};
 };
 
-class P25Air {
+// kMissing: which of its two forms Gf64::correct() is used in, as both together are big.
+template <bool kMissing = false>
+class P25AirWith {
    public:
     static constexpr uint8_t kClear = 0x80;  // algorithm: none
 
@@ -172,7 +181,7 @@ class P25Air {
     bool start() {
         uint8_t word[63];
         for (int i = 0; i < 63; i++) word[i] = data_[i / 2] >> (1 - i % 2) & 1;
-        if (gf_.correct(word, 63, 22) < 0) return false;
+        if (gf_.template correct<kMissing>(word, 63, 22) < 0) return false;
         unsigned id = 0;
         for (int i = 0; i < 16; i++) {
             if (word[i] > 1) return false;
@@ -211,7 +220,7 @@ class P25Air {
             int wrong;
             symbol[i] = golay23(word >> 1, wrong) >> 11 & 63;
         }
-        if (gf_.correct(symbol, 36, 16) < 0) return;
+        if (gf_.template correct<kMissing>(symbol, 36, 16) < 0) return;
         uint8_t bytes[15];
         pack(symbol, bytes, 15);
         set_sync(bytes, bytes + 10);  // byte 9 is the manufacturer, 13 and 14 the talkgroup
@@ -232,7 +241,7 @@ class P25Air {
         uint8_t symbol[24];
         for (int i = 0; i < 24; i++) symbol[i] = hamming(bits(kVoiceAt[2 + i / 4] - 20 + i % 4 * 5, 5));
         const bool first = unit_.type == P25Unit::Voice1;
-        const bool ok = gf_.correct(symbol, 24, first ? 12 : 8) >= 0;
+        const bool ok = gf_.template correct<kMissing>(symbol, 24, first ? 12 : 8) >= 0;
         if (!ok) return;
         uint8_t bytes[12];
         pack(symbol, bytes, 12);
@@ -320,6 +329,7 @@ class P25Air {
     uint8_t tried_{0};
     uint8_t data_[32 + 784]{};
 };
+using P25Air = P25AirWith<>;
 
 }  // namespace dv
 

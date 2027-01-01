@@ -122,6 +122,40 @@ struct AmbeTables {
     static float unvoiced(const float turns) { return 0.2046f / __builtin_sqrtf(6.2831853f * turns); }
 };
 
+/* The two big tables for the decoder, in as many bits as their numbers need: the radio images have little room.
+ * 3 numbers of 14, 13 and 13 bits, or 4 of 12. */
+struct AmbePacked {
+    uint8_t prba24[512][5], prba58[128][6];
+
+    constexpr AmbePacked()
+        : prba24{}, prba58{} {
+        for (int i = 0; i < 512; i++) {
+            const int16_t* v = AmbeTables::kPrba24[i];
+            const uint64_t all = static_cast<uint64_t>(v[0] + 8192) << 26 | static_cast<uint64_t>(v[1] + 4096) << 13 | (v[2] + 4096);
+            for (int k = 0; k < 5; k++) prba24[i][k] = all >> (8 * k);
+        }
+        for (int i = 0; i < 128; i++)
+            for (int k = 0; k < 2; k++) {
+                const uint32_t pair = (AmbeTables::kPrba58[i][2 * k] + 2048) | (AmbeTables::kPrba58[i][2 * k + 1] + 2048) << 12;
+                for (int n = 0; n < 3; n++) prba58[i][3 * k + n] = pair >> (8 * n);
+            }
+    }
+    void read24(const int index, int* v) const {
+        const uint8_t* p = prba24[index];
+        v[0] = (p[3] >> 2 | p[4] << 6) - 8192;
+        v[1] = (p[1] >> 5 | p[2] << 3 | (p[3] & 3) << 11) - 4096;
+        v[2] = (p[0] | (p[1] & 31) << 8) - 4096;
+    }
+    void read58(const int index, int* v) const {
+        const uint8_t* p = prba58[index];
+        for (int k = 0; k < 2; k++, p += 3) {
+            *v++ = (p[0] | (p[1] & 15) << 8) - 2048;
+            *v++ = (p[1] >> 4 | p[2] << 4) - 2048;
+        }
+    }
+};
+inline constexpr AmbePacked kAmbePacked{};
+
 }  // namespace dv
 
 #endif

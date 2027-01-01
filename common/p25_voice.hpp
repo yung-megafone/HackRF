@@ -18,8 +18,9 @@
 
 namespace dv {
 
-// Sink: on_state(const P25State&), on_speech(const int16_t* samples, int count), and const KeyStream& keys()
-template <typename Sink>
+/* Sink: on_state(const P25State&), on_speech(const int16_t* samples, int count), and const KeyStream& keys()
+ * kClearOnly: for the image that has Phase 2 too, and no room or use for keys. */
+template <typename Sink, bool kClearOnly = false>
 class P25Voice {
    public:
     explicit P25Voice(Sink& sink)
@@ -108,7 +109,8 @@ class P25Voice {
     }
 
     // A superframe is an LDU1 and an LDU2, with the sync that came before it.
-    bool decrypt(const bool second) {
+    bool decrypt([[maybe_unused]] const bool second) {
+        if constexpr (kClearOnly) return false;
         const bool lost = !second && started_;  // the LDU2 with a new sync did not come in
         started_ = true;
         if (lost) synced_ = false;
@@ -166,7 +168,7 @@ class P25Voice {
     }
 
     Sink& sink_;
-    P25Air air_{};
+    P25AirWith<kClearOnly> air_{};
     ImbeDecoder imbe_{};
     uint8_t bits_[9][88]{};
     ImbeErrors errors_[9]{};
