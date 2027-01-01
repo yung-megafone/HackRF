@@ -47,3 +47,10 @@ foreach(image p25_trunk2 p25_p2_keyed)
 	target_link_options(baseband_${image}.elf PRIVATE -Wl,--defsym=LD_M4_FLASH_LEN=40960)
 endforeach()
 set(MODE_FLAGS "${mode_flags_before}")
+# WTF: two receivers for which the time is short.
+set(MODE_FLAGS "-O2")
+set(MODE_CPPSRC
+	proc_wtf.cpp
+)
+DeclareTargets(PWTF wtf)
+set(MODE_FLAGS "${mode_flags_before}")

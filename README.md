@@ -16,8 +16,9 @@ Custom [Mayhem](https://github.com/portapack-mayhem/mayhem-firmware) apps and of
 | [`apps/m17_voice/`](apps/m17_voice/README.md) | M17 Voice: plays clear M17 calls. Not yet tried on the device |
 | [`apps/nxdn_voice/`](apps/nxdn_voice/README.md) | NXDN Voice: plays clear NXDN calls. Not yet confirmed on the air |
 | [`apps/dmr_voice/`](apps/dmr_voice/README.md) | DMR Voice: plays DMR calls, also encrypted ones with your own keys. Not yet confirmed on the air |
+| [`apps/wtf/`](apps/wtf/README.md) | WTF, What The Flock: listens for Wi-Fi and Bluetooth signatures of Flock Safety cameras. Not yet tried on the device |
 | `common/`, `baseband/` | Receivers and speech decoders of the voice apps, and their images for the radio processor |
-| `tests/` | PC tests of the voice apps: whole calls as I/Q, through the firmware's filters |
+| `tests/` | PC tests of the voice apps and WTF: whole calls and frames as I/Q |
 | `release/` | Packages the P25 apps for the official Mayhem v3.0.0, with their manual |
 | `host-ui/` | Runs an app's real GUI natively on Linux, interactively or from a script |
 | `iq/` | Generates, converts and checks I/Q files; GNU Radio receiver |
@@ -89,6 +90,10 @@ release/build.py              # release/out/p25-test-N.zip, for the official May
 `release/build.py` builds v3.0.0 in the official build's environment (needs `bwrap`, `gh`, and PySide6 and `markdown` for Python) and stops unless the firmware is the released one, byte for byte: an app calls the firmware at fixed addresses. For a new test version raise the number in `common/p25_release.hpp` and the documents, and add to the history in `release/make_manual.py`. Those apps do not show up on a firmware built here, and the other way round.
 
 `tests/p25_signals.npz` holds recorded transmissions of `tests/speech.wav`, which was made with espeak-ng.
+
+## WTF
+
+`common/flock_rx.hpp` receives Wi-Fi and Bluetooth LE announcements, `flock_match.hpp` holds the signatures, and `flock_tracker.hpp` picks the channels and keeps the list. `tests/test_wtf.py` tests them, and the screen if `make -C host-ui APP=wtf` built it.
 
 ## Updating Mayhem
 

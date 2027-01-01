@@ -120,6 +120,7 @@ void ReceiverModel::initialize() { settings_ = settings_t{}; }
 namespace baseband {
 void run_image(const portapack::spi_flash::image_tag_t, bool) {}
 void set_pitch_rssi(int32_t, bool) {}
+void request_audio_beep(uint32_t freq, uint32_t, uint32_t ms) { fprintf(stderr, "[beep] %u Hz %u ms\n", freq, ms); }
 void shutdown() {}
 }  // namespace baseband
 
@@ -214,8 +215,10 @@ FRESULT f_open(FIL* fp, const TCHAR* path, BYTE mode) {
     if (!(mode & (FA_CREATE_NEW | FA_CREATE_ALWAYS | FA_OPEN_ALWAYS)) && !exists) return FR_NO_FILE;
     FILE* f = fopen(name.c_str(), !exists || (mode & FA_CREATE_ALWAYS) ? "w+b" : (mode & FA_WRITE) ? "r+b" : "rb");
     if (!f) return FR_NO_PATH;
-    if ((mode & FA_OPEN_APPEND) == FA_OPEN_APPEND) fseek(f, 0, SEEK_END);
     memset(fp, 0, sizeof(*fp));
+    fseek(f, 0, SEEK_END);
+    fp->obj.objsize = ftell(f);
+    if ((mode & FA_OPEN_APPEND) != FA_OPEN_APPEND) rewind(f);
     files[fp] = f;
     return FR_OK;
 }
