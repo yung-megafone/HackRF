@@ -1,0 +1,21 @@
+P25 Voice and P25 Trunk: source of the test version, for Mayhem v3.0.0
+
+An app calls the firmware at fixed addresses, so it has to be built together
+with exactly the firmware that it will run on. In this folder, with Docker:
+
+  git clone --recurse-submodules --branch v3.0.0 \
+      https://github.com/portapack-mayhem/mayhem-firmware fw
+  docker build -t portapack-dev -f fw/dockerfile-nogit fw
+  python3 tools/overlay.py apply --fw fw
+  mkdir fw/build
+  docker run -e VERSION_STRING=v3.0.0 -v "$PWD/fw:/havoc" portapack-dev -j4 firmware
+
+The apps are then p25_voice.ppma and p25_trunk.ppma in
+fw/build/firmware/application/. Before using them,
+compare fw/build/firmware/portapack-mayhem-firmware.bin with the released
+firmware_hackrf.bin: only the time of the build, a few bytes, may differ.
+
+  apps/             the screens; keys: common/dv_keys.hpp
+  baseband/         the image for the radio processor, the same for both
+  common/           P25 receiver, framing, speech decoder, trunking
+  tools/overlay.py  adds these to the firmware's source
