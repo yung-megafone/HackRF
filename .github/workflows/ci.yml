@@ -22,7 +22,7 @@ jobs:
             g++-multilib gnuradio python3-numpy python3-scipy python3-pytest
       - run: tools/overlay.py apply
       - run: make -C host-ui -j"$(nproc)" test
-      - run: for app in p25_voice p25_trunk m17_voice nxdn_voice dmr_voice; do make -C host-ui -j"$(nproc)" APP=$app; done
+      - run: for app in p25_voice p25_trunk p25_trunk2 m17_voice nxdn_voice dmr_voice; do make -C host-ui -j"$(nproc)" APP=$app; done
       - run: /usr/bin/python3 -m pytest -q
         working-directory: iq
       - run: make -C tests PYTHON=/usr/bin/python3 test

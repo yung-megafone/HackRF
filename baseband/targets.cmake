@@ -14,17 +14,30 @@ set(MODE_CPPSRC
 	proc_nxdn_voice.cpp
 )
 DeclareTargets(PNXV nxdn_voice)
+# DMR Voice and P25 Trunk 2 have no room for the operating system and setup code as the firmware has them, built for speed. A library of its own,
+# since options set on the files would change the other images too.
+add_library(voice_kernel OBJECT ${KERNSRC} ${PORTSRC} audio_dma.cpp baseband.cpp baseband_dma.cpp baseband_processor.cpp baseband_thread.cpp
+	debug.cpp event_m4.cpp rssi_dma.cpp rssi_thread.cpp ${COMMON}/baseband_sgpio.cpp ${COMMON}/gpdma.cpp ${COMMON}/thread_wait.cpp)
+target_compile_options(voice_kernel PRIVATE -Os -falign-functions=2)
+# Nor for the checks of how the kernel is called, with their texts. They do not change its data structures. All or none: a file that still
+# has them does not link.
+set(voice_kernel_defines CH_DBG_ENABLE_ASSERTS=FALSE CH_DBG_ENABLE_CHECKS=FALSE CH_DBG_SYSTEM_STATE_CHECK=FALSE)
+target_compile_definitions(voice_kernel PRIVATE ${voice_kernel_defines})
+set(voice_objects
+	"$<FILTER:$<TARGET_OBJECTS:baseband_shared>,EXCLUDE,/(os/kernel/src/[a-z]+[.]c|os/ports/.*[.]c|(audio_dma|baseband|baseband_dma|baseband_processor|baseband_thread|debug|event_m4|rssi_dma|rssi_thread|baseband_sgpio|gpdma|thread_wait)[.]cpp)[.](o|obj)$>"
+	"$<TARGET_OBJECTS:voice_kernel>")
 set(MODE_CPPSRC
 	proc_dmr_voice.cpp
 )
-# DMR Voice has no room for the operating system and setup code as the firmware has them, built for speed. A library of its own, since options set
-# on the files would change the other images too.
-add_library(voice_kernel OBJECT ${KERNSRC} baseband_dma.cpp baseband_processor.cpp baseband_thread.cpp
-	debug.cpp event_m4.cpp rssi_dma.cpp rssi_thread.cpp ${COMMON}/baseband_sgpio.cpp ${COMMON}/gpdma.cpp)
-target_compile_options(voice_kernel PRIVATE -Os -falign-functions=2)
-# Nor for the checks of how the kernel is called, with their texts. Neither changes its data structures.
-target_compile_definitions(voice_kernel PRIVATE CH_DBG_ENABLE_ASSERTS=FALSE CH_DBG_ENABLE_CHECKS=FALSE)
-DeclareTargets(PDMV dmr_voice
-	"$<FILTER:$<TARGET_OBJECTS:baseband_shared>,EXCLUDE,/(os/kernel/src/[a-z]+[.]c|(baseband_dma|baseband_processor|baseband_thread|debug|event_m4|rssi_dma|rssi_thread|baseband_sgpio|gpdma)[.]cpp)[.](o|obj)$>"
-	"$<TARGET_OBJECTS:voice_kernel>")
+DeclareTargets(PDMV dmr_voice ${voice_objects})
+target_compile_definitions(baseband_dmr_voice.elf PRIVATE ${voice_kernel_defines})
+# These make it 450 bytes smaller and no slower.
+set(MODE_FLAGS "-Os -fno-move-loop-invariants -fno-tree-fre -fno-schedule-insns2 -fno-caller-saves -fno-tree-dominator-opts -fipa-pta")
+set(MODE_CPPSRC
+	proc_p25_trunk2.cpp
+)
+DeclareTargets(PP2T p25_trunk2 ${voice_objects})
+target_compile_definitions(baseband_p25_trunk2.elf PRIVATE ${voice_kernel_defines})
+# The usual 32 KB leave every app at least 8 KB. This one needs less; the build checks that the two fit together.
+target_link_options(baseband_p25_trunk2.elf PRIVATE -Wl,--defsym=LD_M4_FLASH_LEN=40960)
 set(MODE_FLAGS "${mode_flags_before}")

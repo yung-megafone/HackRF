@@ -76,5 +76,5 @@ Calls that were played are listed below: the time, the talkgroup, `<`, and the c
   that talkgroup for a minute.
 - Talkgroups patched together on Motorola systems are followed.
 
-Not followed: Phase 2 (TDMA), private (radio to radio) calls, and calls announced only in multi-block messages.
+Not followed: Phase 2 (TDMA; the experimental [P25 Trunk 2](../p25_trunk2/README.md) does), private (radio to radio) calls, and calls announced only in multi-block messages.
 What has been tested so far is on the [front page](../../docs/p25/README.md#status).

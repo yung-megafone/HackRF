@@ -11,6 +11,7 @@ Custom [Mayhem](https://github.com/portapack-mayhem/mayhem-firmware) apps and of
 | `apps/bench_meter/` | Bench Meter: receive-only channel power meter with CSV logging, an SD-card app |
 | [`apps/p25_voice/`](apps/p25_voice/README.md) | P25 Voice: plays P25 Phase 1 calls on one channel, also encrypted ones with your own keys |
 | [`apps/p25_trunk/`](apps/p25_trunk/README.md) | P25 Trunk: follows the clear calls of a P25 trunked system |
+| [`apps/p25_trunk2/`](apps/p25_trunk2/README.md) | P25 Trunk 2: the same, for systems that also have Phase 2 (TDMA) calls. Not yet confirmed on the air |
 | [`apps/m17_voice/`](apps/m17_voice/README.md) | M17 Voice: plays clear M17 calls. Not yet tried on the device |
 | [`apps/nxdn_voice/`](apps/nxdn_voice/README.md) | NXDN Voice: plays clear NXDN calls. Not yet confirmed on the air |
 | [`apps/dmr_voice/`](apps/dmr_voice/README.md) | DMR Voice: plays DMR calls, also encrypted ones with your own keys. Not yet confirmed on the air |
