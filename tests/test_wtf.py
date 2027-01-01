@@ -309,6 +309,27 @@ def test_many_devices():
     assert len([l for l in got if l.startswith("end")]) == 30
 
 
+# ---- sound ----
+
+def played(hz, ms, tick_us):
+    """What the speaker gets, with update() called every tick_us."""
+    return np.array(run("beep", hz, ms, tick_us), float)
+
+
+@pytest.mark.parametrize("hz", [750, 1500, 2250])
+@pytest.mark.parametrize("tick_us", [186, 512])
+def test_beep(hz, tick_us):
+    x = played(hz, 60, tick_us)  # two beeps, at 100 and 400 ms
+    on = np.flatnonzero(np.abs(x) > 50) / 24
+    assert len(on) and 99 <= on[0] <= 104 and not ((on > 170) & (on < 399)).any() and 455 <= on[-1] <= 470
+    middle = x[24 * 115:24 * 155]
+    spectrum = np.abs(np.fft.rfft(middle * np.hanning(len(middle)))) ** 2
+    at = round(hz * len(middle) / 24000)
+    assert spectrum[at - 3:at + 4].sum() > 0.999 * spectrum.sum() and abs(middle.max() - 24000) < 50
+    # Nothing that clicks: no step much larger than the tone itself has.
+    assert np.abs(np.diff(x)).max() < 24000 * 2 * np.pi * hz / 24000 + 4100
+
+
 # ---- the app's screen, built by: make -C host-ui APP=wtf ----
 
 SCREEN = Path(__file__).parent.parent / "host-ui/build/wtf"
@@ -331,7 +352,7 @@ def on_screen(folder, lines):
 def test_app_logs_and_beeps(tmp_path):
     penguin = [x for k in range(20) for x in (sent(BATTERY_MAC, 38, -30 + k, LIKELY, 3, b'Pen"guin'), *wait(250))]
     beeps = on_screen(tmp_path, ["touch 90 64", *wait(1000), *penguin, *wait(40000), sent(OTHER_MAC, 6, -20, LAB, 1, b"WTF-LAB-01"), *wait(100), "key back"])
-    assert {b.split()[1] for b in beeps} == {"2000", "700"}  # the lab beacon is heard at once
+    assert {b.split()[1] for b in beeps} == {"2250", "750"}  # the lab beacon is heard at once
     log = (tmp_path / "LOGS/WTF.CSV").read_text().splitlines()
     assert log[0].startswith("time,event,verdict")
     rows = [l.split(",", 1)[1] for l in log[1:]]

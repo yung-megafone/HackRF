@@ -16,7 +16,7 @@ Custom [Mayhem](https://github.com/portapack-mayhem/mayhem-firmware) apps and of
 | [`apps/m17_voice/`](apps/m17_voice/README.md) | M17 Voice: plays clear M17 calls. Not yet tried on the device |
 | [`apps/nxdn_voice/`](apps/nxdn_voice/README.md) | NXDN Voice: plays clear NXDN calls. Not yet confirmed on the air |
 | [`apps/dmr_voice/`](apps/dmr_voice/README.md) | DMR Voice: plays DMR calls, also encrypted ones with your own keys. Not yet confirmed on the air |
-| [`apps/wtf/`](apps/wtf/README.md) | WTF, What The Flock: listens for Wi-Fi and Bluetooth signatures of Flock Safety cameras. Not yet tried on the device |
+| [`apps/wtf/`](apps/wtf/README.md) | WTF, What The Flock: listens for Wi-Fi and Bluetooth signatures of Flock Safety cameras. Finds a test beacon; not tested against a real camera |
 | `common/`, `baseband/` | Receivers and speech decoders of the voice apps, and their images for the radio processor |
 | `tests/` | PC tests of the voice apps and WTF: whole calls and frames as I/Q |
 | `release/` | Packages the P25 apps for the official Mayhem v3.0.0, with their manual |

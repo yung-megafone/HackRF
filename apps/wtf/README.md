@@ -5,8 +5,8 @@ Receive only: it sends nothing and connects to nothing. It is a remake of
 [What-The-Flock](https://github.com/yung-megafone/What-The-Flock) for the PortaPack, which has one receiver where an ESP32 has a ready-made radio.
 
 > [!IMPORTANT]
-> **Not yet tried on the device, and never against a real camera.** It passes its tests on the PC. A hit is a hint, not proof, and silence does not
-> mean that there is no camera.
+> **Never tested against a real camera.** On the device it finds the `WTF-LAB-01` test beacon; the rest passes its tests on the PC. A hit is a
+> hint, not proof, and silence does not mean that there is no camera.
 
 <img src="img/found.png" width="240" alt="WTF showing a likely detection, with the list of devices below">
 

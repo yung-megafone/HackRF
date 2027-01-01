@@ -9,6 +9,7 @@
 #include "event_m4.hpp"
 #include "portapack_shared_memory.hpp"
 
+#include "flock_beep.hpp"
 #include "flock_message.hpp"
 #include "flock_rx.hpp"
 
@@ -22,10 +23,18 @@ class WtfProcessor : public BasebandProcessor {
    public:
     WtfProcessor() {
         link_to_app().frames = 0;
+        audio::dma::init_audio_out(sound_, flock::Beeper::kWave);
         baseband_thread_.start();
     }
 
     void execute(const buffer_c8_t& buffer) override {
+        static_assert(CH_FREQUENCY == 1000);  // chTimeNow() is in ms
+        if (const uint32_t wanted = beep_hz_) {
+            beep_hz_ = 0;
+            beeper_.start(wanted, beep_ms_, chTimeNow());
+        }
+        beeper_.update(sound_, chTimeNow());
+
         const uint8_t wanted = link_to_app().channel;
         if (wanted != channel_) {
             channel_ = wanted;
@@ -46,7 +55,8 @@ class WtfProcessor : public BasebandProcessor {
     void on_message(const Message* const message) override {
         if (message->id != Message::ID::AudioBeep) return;
         const auto& beep = *static_cast<const AudioBeepMessage*>(message);
-        audio::dma::beep_start(beep.freq, beep.sample_rate, beep.duration_ms);
+        beep_ms_ = beep.duration_ms;
+        beep_hz_ = beep.freq;  // last: execute() in the other thread waits for it
     }
 
     void on_wifi(const uint8_t* frame, const int length, const int8_t db) {
@@ -69,13 +79,15 @@ class WtfProcessor : public BasebandProcessor {
     uint8_t channel_{0};
     uint8_t skip_{0};
     FlockHitMessage message_{};
+    volatile uint32_t beep_hz_{0}, beep_ms_{0};
+    flock::Beeper beeper_{};
+    audio::sample_t sound_[flock::Beeper::kFrames]{};
     flock::WifiRx<WtfProcessor> wifi_{*this};
     flock::BluetoothRx<WtfProcessor> bluetooth_{*this};
     BasebandThread baseband_thread_{11000000, this, baseband::Direction::Receive, false};
 };
 
 int main() {
-    audio::dma::init_audio_out();
     EventDispatcher event_dispatcher{std::make_unique<WtfProcessor>()};
     event_dispatcher.run();
     return 0;

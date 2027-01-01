@@ -65,7 +65,7 @@ class WtfView : public View {
 
     // From the tracker.
     void on_first(const flock::Device& device) {
-        beep_ms_ = shown_.now_ms - 10000;  // beep at once
+        beep_pause_ms_ = 0;  // beep at once
         log(device, "first");
     }
     void on_end(const flock::Device& device) { log(device, "end"); }
@@ -90,7 +90,7 @@ class WtfView : public View {
     Tracker tracker_{*this};
     Shown shown_{tracker_, 0};
     uint32_t syncs_{0};  // 60 a second
-    uint32_t beep_ms_{0};
+    uint32_t beep_ms_{0}, beep_pause_ms_{0};
     uint8_t tuned_{0};
     bool log_failed_{false};
 

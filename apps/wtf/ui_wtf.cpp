@@ -210,9 +210,12 @@ void WtfView::on_frame_sync() {
 void WtfView::beep() {
     const flock::Device* const d = tracker_.current();
     if (!sound_ || !d || !tracker_.fresh(*d, shown_.now_ms)) return;
-    if (shown_.now_ms - beep_ms_ < static_cast<uint32_t>(Tracker::beep_ms(d->smooth_db))) return;
+    if (shown_.now_ms - beep_ms_ < beep_pause_ms_) return;
     beep_ms_ = shown_.now_ms;
-    baseband::request_audio_beep(d->hit.level == flock::Likely ? 2000 : d->hit.level == flock::Possible ? 1200 : 700, 24000, 40);
+    // Half way to the new pace at each beep: single packets vary too much for a steady rhythm.
+    const uint32_t pace = Tracker::beep_ms(d->smooth_db);
+    beep_pause_ms_ = beep_pause_ms_ ? (beep_pause_ms_ + pace) / 2 : pace;
+    baseband::request_audio_beep(d->hit.level == flock::Likely ? 2250 : d->hit.level == flock::Possible ? 1500 : 750, 24000, 60);
 }
 
 void WtfView::show_status() {

@@ -41,7 +41,7 @@ __attribute__((section(".external_app.app_wtf.application_information"), used)) 
         0x00, 0x00,
         0x00, 0x00,
         0x00, 0x00},
-    /*.icon_color = orange: not yet tested on the device */ ui::Color::orange().v,
+    /*.icon_color = green */ ui::Color::green().v,
     /*.menu_location = */ app_location_t::RX,
     /*.desired_menu_position = */ -1,
 

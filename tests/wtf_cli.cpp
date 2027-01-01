@@ -2,6 +2,7 @@
  * Runs the receivers, the matching and the tracker of WTF on a PC.
  *   wtf_cli wifi|bluetooth <channel>   int8 I/Q on stdin, one line per frame and one per match
  *   wtf_cli match                      lines "wifi|bluetooth <channel> <hex>" on stdin
+ *   wtf_cli beep <Hz> <ms> <us>       24 kHz samples
  *   wtf_cli scan <radios> <profile> <n>
  *   wtf_cli track <radios> <profile>   lines "<ms> <channel> <mac> <dB> <level> [name]", or "<ms>" alone
  * Copyright (C) 2027 yung-megafone
@@ -15,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "flock_beep.hpp"
 #include "flock_match.hpp"
 #include "flock_rx.hpp"
 #include "flock_tracker.hpp"
@@ -119,6 +121,20 @@ int main(int argc, char** argv) {
         }
         for (int k = 0; const Device* d = t.recent(k); ++k) printf("recent %s %s\n", mac_text(d->hit.mac).c_str(), d->hit.name);
         t.close_all();
+    } else if (what == "beep") {
+        struct Frame {
+            int16_t left, right;
+        } ring[Beeper::kFrames]{};
+        Beeper beeper;
+        const int tick_us = atoi(argv[4]);
+        for (int64_t k = 0, next_us = 0, started = 0; k < 24000 * 6 / 10; ++k) {
+            for (; next_us <= k * 1000000 / 24000; next_us += tick_us) {
+                const uint32_t ms = next_us / 1000;
+                if (ms >= 100 + 300 * started && started < 2) beeper.start(atoi(argv[2]), atoi(argv[3]), ms), ++started;
+                beeper.update(ring, ms);
+            }
+            printf("%d\n", ring[k % Beeper::kFrames].left);
+        }
     } else {
         return 2;
     }
