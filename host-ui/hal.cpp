@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <map>
 #include <string>
@@ -94,7 +95,8 @@ lcd::ILI9341 display;
 ReceiverModel receiver_model;
 }  // namespace portapack
 
-static rf::Frequency rx_frequency = 146'520'000;
+// HOST_HZ=<Hz> starts on another frequency.
+static rf::Frequency rx_frequency = getenv("HOST_HZ") ? atoll(getenv("HOST_HZ")) : 146'520'000;
 
 rf::Frequency ReceiverModel::target_frequency() const { return rx_frequency; }
 void ReceiverModel::set_target_frequency(rf::Frequency f) { rx_frequency = f; }
