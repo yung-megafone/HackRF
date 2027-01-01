@@ -75,7 +75,8 @@ release/build.py              # release/out/p25-test-N.zip, for the official May
 |---|---|
 | `common/p25_linear_rx.hpp`, `m17_rx.hpp` | I/Q or discriminator samples to symbols; P25's copes with simulcast |
 | `common/p25_air.hpp`, `p25_voice.hpp`, `m17_voice.hpp` | framing and error correction, call details |
-| `common/imbe_decoder.hpp`, `codec2_dec.c` | speech decoders |
+| `common/imbe_decoder.hpp`, `codec2_dec.c` | speech decoders of P25 and M17 |
+| `common/ambe_decoder.hpp`, `ambe_encoder.hpp` | AMBE+2, the codec of DMR and NXDN; no app here uses it yet, and the encoder is for the tests |
 | `common/p25_trunk.hpp` | follows a trunked system |
 | `common/dv_keys.hpp`, `dv_keystream.hpp` | your own keys, and how they get to the radio processor |
 | `baseband/voice_processor.hpp` | what the radio images share |
@@ -106,4 +107,4 @@ git -C ../mayhem-work format-patch -1 --stdout --no-signature --zero-commit > pa
 
 Run `tools/overlay.py remove` before replacing a patch, so that the old version is taken out first.
 
-GPL-2.0-or-later, like the firmware it links with. `common/codec2_dec.*` is LGPL-2.1, after [codec2](https://github.com/drowe67/codec2) ([licence](licenses/codec2.txt)); `common/imbe_tables.inc` is from [mbelib](https://github.com/szechyjs/mbelib), ISC licence; `release/make_manual.py` is MIT. IMBE is technology of Digital Voice Systems, Inc.: see the [legal notes](docs/p25/LEGAL.md).
+GPL-2.0-or-later, like the firmware it links with. `common/codec2_dec.*` is LGPL-2.1, after [codec2](https://github.com/drowe67/codec2) ([licence](licenses/codec2.txt)); `common/imbe_tables.inc` and `ambe_tables.inc` are from [mbelib](https://github.com/szechyjs/mbelib), ISC licence; `release/make_manual.py` is MIT. IMBE and AMBE+2 are technology of Digital Voice Systems, Inc.: see the [legal notes](docs/p25/LEGAL.md).

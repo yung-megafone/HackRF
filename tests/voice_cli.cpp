@@ -4,6 +4,9 @@
  *                                    KIND: 3200, 1600, late, late1600, text, relay, aes, data, packet, test, next
  *   voice_cli tsdu NAC               lines of P25 control channel messages (TSBK, 20 hex digits each, up to 3) on stdin -> dibits
  *   voice_cli imbe                   P25 voice frames, 18 bytes each, on stdin -> speech, 8 kHz
+ *   voice_cli ambe encode            speech, 8 kHz, on stdin -> AMBE+2 frames, 9 bytes each, on stdout
+ *   voice_cli ambe decode            AMBE+2 frames -> speech. To stderr, per frame, how many bits were corrected
+ *   voice_cli ambe pack|unpack       a frame's 49 bits, one per byte <-> the frame as sent
  *   voice_cli codec2 3200|1600       Codec 2's bits on stdin -> speech, 8 kHz
  *   voice_cli play p25|m17 [KEYS]    the channel's I/Q (P25) or discriminator samples (M17) on stdin -> the sound at 48 kHz on
  *                                    stdout, and the messages to the app on stderr, as host-ui "msg" commands
@@ -21,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include "ambe_encoder.hpp"
 #include "dv_keys.hpp"
 #include "dv_speech_out.hpp"
 #include "m17_call.hpp"
@@ -241,6 +245,39 @@ static int trunk(const int argc, char** argv) {
     return 0;
 }
 
+static int ambe(const std::string& what) {
+    using Frame = dv::AmbeFrame;
+    static dv::AmbeEncoder encoder;
+    static dv::AmbeDecoder decoder;
+    constexpr size_t kSamples = dv::AmbeDecoder::kSamples;
+    int16_t x[kSamples];
+    uint8_t f[9], bits[Frame::kBits];
+    if (what == "encode") {
+        int late = 0;
+        while (true) {
+            const size_t n = fread(x, 2, kSamples, stdin);
+            if (n < kSamples && late++ == dv::AmbeEncoder::kDelay) return 0;
+            for (size_t i = n; i < kSamples; i++) x[i] = 0;
+            if (encoder.encode(x, f)) fwrite(f, 1, 9, stdout);
+        }
+    }
+    if (what == "pack") {
+        while (fread(bits, 1, Frame::kBits, stdin) == Frame::kBits) Frame::pack(bits, f), fwrite(f, 1, 9, stdout);
+        return 0;
+    }
+    while (fread(f, 1, 9, stdin) == 9) {
+        if (what == "unpack") {
+            Frame::unpack(f, bits);
+            fwrite(bits, 1, Frame::kBits, stdout);
+        } else {
+            fprintf(stderr, "%d\n", Frame::unpack(f, bits).total);
+            decoder.decode(f, nullptr, x);
+            fwrite(x, 2, kSamples, stdout);
+        }
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     const std::string mode = argc > 1 ? argv[1] : "", what = argc > 2 ? argv[2] : "";
     using P25 = Player<dv::P25Voice, dv::P25State>;
@@ -251,6 +288,7 @@ int main(int argc, char** argv) {
     if (mode == "m17" && argc == 3) return send_m17(what);
     if (mode == "tsdu") return make_tsdu(strtoul(what.c_str(), nullptr, 16));
     if (mode == "trunk" && argc >= 3) return trunk(argc, argv);
+    if (mode == "ambe") return ambe(what);
     if (mode == "imbe") {
         static dv::ImbeDecoder decoder;
         uint8_t f[18], bits[88];
