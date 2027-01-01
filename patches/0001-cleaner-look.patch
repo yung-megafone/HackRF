@@ -1,14 +1,17 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: yung-megafone <104199664+yung-megafone@users.noreply.github.com>
 Date: Thu, 31 Dec 2026 10:27:25 -0600
-Subject: [PATCH] Flatter menu tiles and buttons, calmer default colours
+Subject: [PATCH] Flatter, spaced menu tiles and buttons, calmer default
+ colours
 
 ---
- firmware/application/theme.cpp                | 14 ++++----
- .../common/portapack_persistent_memory.cpp    |  6 ++--
- firmware/common/ui.hpp                        | 12 +++----
- firmware/common/ui_widget.cpp                 | 32 +++++++------------
- 4 files changed, 28 insertions(+), 36 deletions(-)
+ firmware/application/theme.cpp                | 14 ++--
+ firmware/application/ui/ui_btngrid.cpp        |  1 +
+ .../common/portapack_persistent_memory.cpp    |  6 +-
+ firmware/common/ui.hpp                        | 12 ++--
+ firmware/common/ui_widget.cpp                 | 68 ++++++++++++-------
+ firmware/common/ui_widget.hpp                 |  2 +
+ 6 files changed, 62 insertions(+), 41 deletions(-)
 
 diff --git a/firmware/application/theme.cpp b/firmware/application/theme.cpp
 index 43319251..837d79d0 100644
@@ -57,6 +60,18 @@ index 43319251..837d79d0 100644
  }
  
  ThemeGreen::ThemeGreen() {
+diff --git a/firmware/application/ui/ui_btngrid.cpp b/firmware/application/ui/ui_btngrid.cpp
+index 3552fa37..914a1ccf 100644
+--- a/firmware/application/ui/ui_btngrid.cpp
++++ b/firmware/application/ui/ui_btngrid.cpp
+@@ -94,6 +94,7 @@ void BtnGridView::set_parent_rect(const Rect new_parent_rect) {
+         auto item = std::make_unique<NewButton>();
+         add_child(item.get());
+         item->set_vertical_center(true);
++        item->set_spaced(true);
+         item->set_parent_rect({(int)(c % rows_) * button_w,
+                                (int)(c / rows_) * button_h,
+                                button_w, button_h});
 diff --git a/firmware/common/portapack_persistent_memory.cpp b/firmware/common/portapack_persistent_memory.cpp
 index 00b2f998..e8d74f25 100644
 --- a/firmware/common/portapack_persistent_memory.cpp
@@ -139,7 +154,7 @@ index 7f71100c..7e608318 100644
  
      static constexpr Color magenta() {
 diff --git a/firmware/common/ui_widget.cpp b/firmware/common/ui_widget.cpp
-index c520a503..1c492c8d 100644
+index c520a503..e14f7fdd 100644
 --- a/firmware/common/ui_widget.cpp
 +++ b/firmware/common/ui_widget.cpp
 @@ -1032,8 +1032,8 @@ void Button::paint(Painter& painter) {
@@ -168,12 +183,23 @@ index c520a503..1c492c8d 100644
  
      const auto label_r = paint_style.font.size_of(text_);
      painter.draw_string(
-@@ -1380,14 +1374,12 @@ void NewButton::paint(Painter& painter) {
+@@ -1370,6 +1364,11 @@ void NewButton::set_vertical_center(bool value) {
+     set_dirty();
+ }
+ 
++void NewButton::set_spaced(bool value) {
++    spaced_ = value;
++    set_dirty();
++}
++
+ ui::Color NewButton::color() {
+     return color_;
+ }
+@@ -1380,16 +1379,35 @@ void NewButton::paint(Painter& painter) {
  
      const auto r = screen_rect();
      const Style style = paint_style();
-+    const Color icon_color = (has_focus() || highlighted()) ? style.foreground : color_;
- 
+-
 -    painter.draw_rectangle({r.location(), {r.width(), 1}}, Theme::getInstance()->bg_light->background);
 -    painter.draw_rectangle({r.left(), r.top() + r.height() - 1, r.width(), 1}, Theme::getInstance()->bg_dark->background);
 -    painter.draw_rectangle({r.left() + r.width() - 1, r.top(), 1, r.height()}, Theme::getInstance()->bg_dark->background);
@@ -181,14 +207,39 @@ index c520a503..1c492c8d 100644
 -    painter.fill_rectangle(
 -        {r.left(), r.top() + 1, r.width() - 1, r.height() - 2},
 -        style.background);
-+    // Flat tile; the uncovered right and bottom pixel is the gap to the next one.
-+    painter.fill_rectangle({r.left(), r.top(), r.width() - 1, r.height() - 1}, style.background);
-+    painter.fill_rectangle({r.right() - 1, r.top(), 1, r.height()}, Theme::getInstance()->bg_darkest->background);
-+    painter.fill_rectangle({r.left(), r.bottom() - 1, r.width() - 1, 1}, Theme::getInstance()->bg_darkest->background);
++    const Color icon_color = (has_focus() || highlighted()) ? style.foreground : color_;
++
++    const Color gap_color = Theme::getInstance()->bg_darkest->background;
++    if (spaced_) {
++        constexpr int gap = 3;                               // on each side, so twice that between two
++        static constexpr uint8_t corner[4] = {4, 2, 1, 1};  // pixels missing in the first rows
++        const int left = r.left() + gap, width = r.width() - 2 * gap;
++        const int top = r.top() + gap, bottom = r.bottom() - gap;
++        // Nothing is painted twice, as that would flicker.
++        painter.fill_rectangle({r.left(), r.top(), r.width(), gap}, gap_color);
++        painter.fill_rectangle({r.left(), bottom, r.width(), gap}, gap_color);
++        painter.fill_rectangle({r.left(), top, gap, bottom - top}, gap_color);
++        painter.fill_rectangle({left + width, top, gap, bottom - top}, gap_color);
++        for (int i = 0; i < 4; i++)
++            for (const int y : {top + i, bottom - 1 - i}) {
++                painter.fill_rectangle({left, y, corner[i], 1}, gap_color);
++                painter.fill_rectangle({left + corner[i], y, width - 2 * corner[i], 1}, style.background);
++                painter.fill_rectangle({left + width - corner[i], y, corner[i], 1}, gap_color);
++            }
++        painter.fill_rectangle({left, top + 4, width, bottom - top - 8}, style.background);
++    } else {
++        // Flat tile; the uncovered right and bottom pixel is the gap to the next one.
++        painter.fill_rectangle({r.left(), r.top(), r.width() - 1, r.height() - 1}, style.background);
++        painter.fill_rectangle({r.right() - 1, r.top(), 1, r.height()}, gap_color);
++        painter.fill_rectangle({r.left(), r.bottom() - 1, r.width() - 1, 1}, gap_color);
++    }
  
      int y = r.top();
++    const int text_width = r.width() - (spaced_ ? 8 : 2);
      if (vertical_center_) {
-@@ -1409,7 +1401,7 @@ void NewButton::paint(Painter& painter) {
+         const int bmp_h = bitmap_ ? bitmap_->size.height() : 0;
+         const int txt_h = !text_.empty() ? style.font.line_height() : 0;
+@@ -1409,7 +1427,7 @@ void NewButton::paint(Painter& painter) {
              painter.draw_bitmap(
                  bmp_pos,
                  *bitmap_,
@@ -197,7 +248,18 @@ index c520a503..1c492c8d 100644
                  style.background);
          }
  
-@@ -1434,7 +1426,7 @@ void NewButton::paint(Painter& painter) {
+@@ -1418,8 +1436,8 @@ void NewButton::paint(Painter& painter) {
+             if (bitmap_) {
+                 y += spacing;
+             }
+-            if (label_r.width() > r.width() - 2) {
+-                size_t max_chars = (r.width() - 2) / style.font.char_width();
++            if (label_r.width() > text_width) {
++                size_t max_chars = text_width / style.font.char_width();
+                 std::string text_to_draw = text_.substr(0, max_chars);
+                 label_r = style.font.size_of(text_to_draw);
+                 painter.draw_string({r.left() + (r.width() - label_r.width()) / 2, y}, style, text_to_draw);
+@@ -1434,14 +1452,14 @@ void NewButton::paint(Painter& painter) {
              painter.draw_bitmap(
                  bmp_pos,
                  *bitmap_,
@@ -206,7 +268,16 @@ index c520a503..1c492c8d 100644
                  style.background);
          }
  
-@@ -1456,8 +1448,8 @@ Style NewButton::paint_style() {
+         if (!text_.empty()) {
+             auto label_r = style.font.size_of(text_);
+-            if (label_r.width() > r.width() - 2) {
+-                size_t max_chars = (r.width() - 2) / style.font.char_width();
++            if (label_r.width() > text_width) {
++                size_t max_chars = text_width / style.font.char_width();
+                 std::string text_to_draw = text_.substr(0, max_chars);
+                 label_r = style.font.size_of(text_to_draw);
+                 painter.draw_string({r.left() + (r.width() - label_r.width()) / 2, y + (r.height() - label_r.height()) / 2}, style, text_to_draw);
+@@ -1456,8 +1474,8 @@ Style NewButton::paint_style() {
      MutableStyle s{style()};
  
      if (has_focus() || highlighted()) {
@@ -217,3 +288,23 @@ index c520a503..1c492c8d 100644
      } else {
          s.background = bg_color_;
          s.foreground = style().foreground;
+diff --git a/firmware/common/ui_widget.hpp b/firmware/common/ui_widget.hpp
+index 53dfbee4..a8a2c1e9 100644
+--- a/firmware/common/ui_widget.hpp
++++ b/firmware/common/ui_widget.hpp
+@@ -520,6 +520,7 @@ class NewButton : public Widget {
+     void set_color(Color value);
+     void set_bg_color(Color value);
+     void set_vertical_center(bool value);
++    void set_spaced(bool value);  // room around it, and round corners. All of its area still takes touches
+     std::string text() const;
+     const Bitmap* bitmap();
+     ui::Color color();
+@@ -543,6 +544,7 @@ class NewButton : public Widget {
+     std::string text_;
+     const Bitmap* bitmap_;
+     bool vertical_center_{false};
++    bool spaced_{false};
+ };
+ 
+ class Image : public Widget {
